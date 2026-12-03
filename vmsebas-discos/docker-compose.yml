@@ -1,0 +1,23 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: vmsebas-discos_app_1
+      APP_PORT: 3000
+
+  app:
+    image: ghcr.io/vmsebas/umbrel-discos:0.1.0
+    user: "1000:1000"
+    init: true
+    restart: on-failure
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    volumes:
+      # Estado propio (lista de discos vistos). Está en el SSD del sistema.
+      - ${APP_DATA_DIR}/data:/data
+      # Discos externos, solo lectura. rslave: ve también los discos que se conecten después.
+      - ${UMBREL_ROOT}/external:/mnt/external:ro,rslave
