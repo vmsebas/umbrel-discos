@@ -294,7 +294,8 @@ def widget(discos):
         items.append({"title": "—", "text": "—", "subtext": ""})
     items.append({"title": "Estado", "text": texto_estado(r),
                   "subtext": f"{r['conectados']} / {r['total']} conectados"})
-    return {"type": "four-stats", "link": "", "items": items}
+    # Umbrel exige "refresh" en la respuesta (lo pasa por ms()); sin él, el widget sale con guiones.
+    return {"type": "four-stats", "refresh": "30s", "link": "", "items": items}
 
 
 # ---------- caché ----------
