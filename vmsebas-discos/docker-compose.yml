@@ -7,7 +7,7 @@ services:
       APP_PORT: 3000
 
   app:
-    image: ghcr.io/vmsebas/umbrel-discos:0.1.0
+    image: ghcr.io/vmsebas/umbrel-discos:0.1.0@sha256:423591ceeb0ae2fd9bd59f58d6581976195fc147d1fe2a5438c209a7d2f37b2c
     user: "1000:1000"
     init: true
     restart: on-failure
