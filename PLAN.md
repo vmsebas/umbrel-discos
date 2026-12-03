@@ -1,0 +1,136 @@
+# Umbrel Discos — plan para construir
+
+Widget para la pantalla principal de umbrelOS que enseña **capacidad y salud** de los discos del Umbrel de Vitor, con una ficha detallada por disco. Este documento es la especificación: quien lo construya (Claude Code) debe leerlo entero antes de empezar.
+
+Idioma de la interfaz: **español**. Números con coma decimal (`1,9 TB`, `38,5 °C`).
+
+---
+
+## 1. Contexto (diciembre 2026)
+
+- **Equipo:** Raspberry Pi 5 (8 GB), umbrelOS **2.0.1**, por wifi. Acceso remoto por Tailscale (`http://umbrel`, `100.124.181.89`).
+- **Discos** (todos por USB):
+
+| Papel | Disco | Adaptador | Puerto | Etiqueta en Umbrel | Formato |
+|---|---|---|---|---|---|
+| Sistema | SSD WD Blue 250 GB (`WDC WDS250G2B0A`) | Carcasa **NGS** | USB 3 (azul) | almacenamiento interno | — |
+| Almacén | HDD WD Red 3 TB (`WDC WD30EFRX-68EUZN0`) | **UGREEN** SATA-USB | USB 3 (azul) | `Almacen` | ext4 |
+| Copias | HDD WD Blue 4 TB (`WDC WD40EZRZ-22GXCB0`) | **UGREEN** SATA-USB | USB 2 (negro) | `Copias` | ext4 |
+
+- Los discos externos aparecen en el host en `/home/umbrel/umbrel/external/<Etiqueta>` (en Files: `/External/<Etiqueta>`).
+- El **WD Blue 4 TB** tiene ~2,3 millones de ciclos de carga de cabezal (Load_Cycle_Count): es el disco que más interesa vigilar.
+- Con estos adaptadores UGREEN el SMART se leyó sin problemas en esta misma Pi (con `smartctl -d sat`). La carcasa NGS del SSD **no está probada**.
+- **Lección aprendida:** un cable USB defectuoso en el SSD del sistema tumbó Umbrel entero. Todo lo que toque USB debe ser prudente: consultas SMART **espaciadas** y con tiempo límite.
+- umbrelOS permite **3 widgets** a la vez en la pantalla principal.
+
+## 2. Qué hay que construir
+
+Una app de Umbrel instalable desde una **tienda comunitaria** (este mismo repositorio), con:
+
+### 2.1 Widget `discos` (tipo `four-stats`)
+
+Cuatro casillas, en este orden:
+
+| Casilla | `title` | `text` | `subtext` |
+|---|---|---|---|
+| 1 | `SSD sistema` | % usado (`1 %`) | temperatura y estado (`34 °C`, o `—` si no hay SMART) |
+| 2 | `Almacen` | % usado | temperatura y estado |
+| 3 | `Copias` | % usado | temperatura y estado |
+| 4 | `Estado` | `Todo bien` / `1 aviso` / `2 avisos` / `Fallo` | `3 / 3 conectados` |
+
+- Las casillas 2 y 3 salen de las etiquetas reales de los discos externos (orden alfabético o configurable), no a mano. Si hay más de dos discos externos, el widget muestra los dos primeros y la casilla 4 cuenta todos.
+- Si falta un disco esperado (estaba y ya no está), la casilla 4 lo dice: `2 / 3 conectados`.
+- Refresco del widget: `refresh: 30s`. La respuesta se sirve de una caché en memoria; **nunca** lanza `smartctl` dentro de la petición del widget.
+- Formato exacto del JSON de `four-stats`: copiarlo del widget `lightning-stats` de la app oficial Lightning Node (`getumbrel/umbrel-apps`, `lightning/umbrel-app.yml`) y comprobarlo en el umbrelOS real. Incluir `example` en el manifiesto.
+
+### 2.2 Ficha de discos (al pulsar el widget)
+
+Página web de la app (enlace del widget y icono de la app). Una tarjeta por disco con:
+
+- Nombre y papel: `Copias · WD Blue 4 TB`, con etiqueta de estado (`Bien` / `Vigilar` / `Fallo`).
+- Barra de capacidad: usado / libre / total.
+- Temperatura, horas encendido, ciclos de carga de cabezal, sectores reasignados, sectores pendientes, errores CRC de la interfaz, estado general SMART (PASSED/FAILED).
+- Actividad: leyendo / escribiendo / parado (de `/proc/diskstats`, comparando lecturas cada pocos segundos) con MB/s.
+- «Última lectura SMART: hace X min».
+- Aspecto: el de umbrelOS 2.0 (fondo oscuro translúcido, tarjetas redondeadas). Sin librerías externas.
+- Debe verse bien en el iPhone (la app de Umbrel abre las apps dentro).
+
+### 2.3 Avisos (fase 3)
+
+Cuando algo pasa a `Vigilar` o `Fallo`, avisar a Uptime Kuma (ya instalado en el mismo Umbrel, `http://umbrel.local:8385`) mediante un **monitor Push**: la app llama a la URL push con `status=down` y un mensaje corto, o `status=up` cuando todo está bien. La URL push se configura como variable de entorno de la app (no va en el repositorio). Uptime Kuma ya avisa por Telegram.
+
+## 3. Reglas de salud (umbrales)
+
+| Dato | Bien | Vigilar | Fallo |
+|---|---|---|---|
+| Estado SMART general | PASSED | — | FAILED |
+| Temperatura HDD | < 45 °C | 45–54 °C | ≥ 55 °C |
+| Temperatura SSD | < 55 °C | 55–69 °C | ≥ 70 °C |
+| Sectores reasignados (5) | 0 y sin subir | > 0 estable | sube respecto a la lectura anterior |
+| Sectores pendientes (197) / incorregibles (198) | 0 | — | > 0 |
+| Errores CRC (199) | estable | sube (suele ser cable o adaptador) | — |
+| Ciclos de cabezal (193) | < 600.000 | ≥ 600.000 | — |
+| Disco esperado ausente | — | — | Fallo |
+| Espacio libre | > 15 % | 5–15 % | < 5 % |
+
+Guardar el historial mínimo (último valor de cada contador por disco) en `${APP_DATA_DIR}` para poder decir «sube».
+
+## 4. Cómo leer los datos
+
+- **Capacidad:** `statvfs` sobre los puntos de montaje (externos en solo lectura; el interno sobre el directorio de datos de Umbrel).
+- **Mapa etiqueta → dispositivo** (`Almacen` → `/dev/sdb1` → `/dev/sdb`): por `/sys` y la tabla de montajes del host. Encontrar la forma más limpia y documentarla.
+- **SMART:** `smartctl --json -a -d sat /dev/sdX` (probar también sin `-d sat` si falla). Una consulta por disco **cada 30 minutos**, en un hilo aparte, con tiempo límite de 20 s, nunca dos a la vez, y sin consultas de autotest (`-t`). Si un disco no responde a SMART, marcarlo `—` y no reintentar hasta la siguiente ronda.
+- **Actividad:** `/proc/diskstats` del host cada 5 s.
+
+## 5. Seguridad (no negociable)
+
+1. **Solo lectura.** Ninguna orden que escriba en los discos. Solo `smartctl -i/-a/-H/--json`, nunca `-t`, `-s`, `-o` ni `--set`.
+2. **No montar `umbrel.yaml`** ni ningún archivo de configuración de Umbrel (contiene, entre otras cosas, el secreto del 2FA). El app de referencia `hades-ext-disk` lo hacía para leer el fondo de pantalla: **no copiar eso**.
+3. Permisos mínimos para SMART: acceso a los dispositivos de bloque en lectura y la capacidad que haga falta (`SYS_RAWIO`), nada de `privileged: true` salvo que se demuestre imprescindible y se documente por qué.
+4. Sin salida a internet en tiempo de ejecución. Imagen Docker propia, construida en GitHub Actions para `linux/arm64` (y `amd64`), publicada en `ghcr.io/vmsebas/umbrel-discos`, y referenciada en `docker-compose.yml` **con digest** (`@sha256:…`).
+5. Proceso no root salvo lo imprescindible para `smartctl`.
+6. Nada de claves en el repositorio. La URL push de Uptime Kuma va como variable de entorno.
+
+## 6. Estructura del repositorio (tienda comunitaria de Umbrel)
+
+```
+umbrel-app-store.yml          # id: vmsebas  name: "Tienda de Vitor"
+vmsebas-discos/
+  umbrel-app.yml              # id: vmsebas-discos, widget four-stats
+  docker-compose.yml          # app_proxy + app
+  icon.svg
+app/                          # código fuente de la imagen
+  Dockerfile                  # python:3.12-alpine + smartmontools
+  server.py                   # servidor HTTP (solo biblioteca estándar)
+  static/                     # ficha de discos
+.github/workflows/imagen.yml  # build multi-arquitectura a GHCR
+PLAN.md                       # este documento
+README.md
+LICENSE                       # MIT
+```
+
+El id de la app debe llevar el prefijo de la tienda (`vmsebas-…`) y coincidir con el nombre de la carpeta.
+
+**Referencia:** `github.com/hm-webgeek/umbrel-hades-apps` (`hades-ext-disk`), un widget de capacidad revisado el 3-12-2026. **No tiene licencia**: tomar solo ideas (montaje de `/home/umbrel/umbrel/external` en solo lectura, endpoint del widget), **no copiar su código**.
+
+## 7. Fases y criterios de aceptación
+
+**Fase 1 — Capacidad**
+- Widget `four-stats` con % usado y libre de SSD, Almacen y Copias, y casilla de estado con discos conectados.
+- Ficha con barras de capacidad.
+- Probado instalado de verdad en el Umbrel, y que desconectar/conectar un disco se refleja sin romper nada.
+
+**Fase 2 — Salud**
+- SMART cada 30 min con las reglas de la sección 3; temperatura en las casillas; ficha completa.
+- Comprobado que la consulta SMART **no** provoca desconexiones USB (vigilar `dmesg`/registros de Umbrel durante varias rondas). Probar primero con los discos de datos; el SSD del sistema (carcasa NGS) el último.
+
+**Fase 3 — Avisos**
+- Monitor Push en Uptime Kuma y prueba de que llega el aviso por Telegram al simular un estado `Vigilar`.
+
+**En cada fase:** consumo medido (memoria y CPU del contenedor) y anotado en el README.
+
+## 8. Cómo se instala (para Vitor)
+
+1. En Umbrel: **App Store → ⋯ → Community App Stores → Añadir** → `https://github.com/vmsebas/umbrel-discos`.
+2. Instalar **Discos** desde «Tienda de Vitor».
+3. Clic derecho en la pantalla principal → **Editar widgets** → elegir **Discos** (si ya hay 3, quitar uno).

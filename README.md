@@ -1,0 +1,19 @@
+# Umbrel Discos
+
+Widget para umbrelOS con la **capacidad y la salud** (temperatura, SMART, ciclos) de los discos del Umbrel, en español.
+
+Estado: **en construcción**. La especificación completa está en [PLAN.md](PLAN.md).
+
+## Instalar (cuando esté listo)
+
+1. En umbrelOS: **App Store → ⋯ → Community App Stores → Añadir**, y pega `https://github.com/vmsebas/umbrel-discos`.
+2. Instala **Discos** desde «Tienda de Vitor».
+3. Clic derecho en la pantalla principal → **Editar widgets** → **Discos**.
+
+## Seguridad
+
+Solo lee: nunca escribe en los discos ni lee la configuración de Umbrel. Detalles en la sección 5 de [PLAN.md](PLAN.md).
+
+## Licencia
+
+MIT.
