@@ -192,6 +192,118 @@ def guardar_estado(e):
         pass
 
 
+# ---------- salud (SMART) ----------
+#
+# Prudencia con el USB: una consulta por disco cada INTERVALO_SMART, nunca dos a la vez,
+# con tiempo límite, solo lectura (`smartctl -a --json`), nunca autotests. El SSD del
+# sistema queda fuera salvo DISCOS_SMART_SISTEMA=1, porque un fallo USB ahí tumba Umbrel.
+
+import subprocess
+
+DEV = os.environ.get("DISCOS_DEV", "/host-dev")
+INTERVALO_SMART = int(os.environ.get("DISCOS_SMART_MIN", "30")) * 60
+SMART_SISTEMA = os.environ.get("DISCOS_SMART_SISTEMA", "0") == "1"
+SMART = {}          # disco ("sdb") -> datos
+LOCK_SMART = threading.Lock()
+
+
+def _attr(tabla, ident):
+    for a in tabla:
+        if a.get("id") == ident:
+            return (a.get("raw") or {}).get("value")
+    return None
+
+
+def leer_smart(disco):
+    ruta = os.path.join(DEV, disco)
+    if not os.path.exists(ruta):
+        return {"smart": "sin acceso"}
+    for extra in (["-d", "sat"], []):
+        try:
+            p = subprocess.run(["smartctl", "--json", "-a", *extra, ruta],
+                               capture_output=True, text=True, timeout=20)
+            j = json.loads(p.stdout or "{}")
+        except (subprocess.TimeoutExpired, ValueError, OSError):
+            continue
+        if "smart_status" not in j and "temperature" not in j:
+            continue
+        tabla = (j.get("ata_smart_attributes") or {}).get("table") or []
+        return {
+            "smart": "ok",
+            "smart_ok": (j.get("smart_status") or {}).get("passed"),
+            "modelo_real": j.get("model_name"),
+            "ssd": j.get("rotation_rate") == 0,
+            "temperatura": (j.get("temperature") or {}).get("current"),
+            "horas": (j.get("power_on_time") or {}).get("hours"),
+            "ciclos": _attr(tabla, 193),
+            "reasignados": _attr(tabla, 5),
+            "pendientes": _attr(tabla, 197),
+            "incorregibles": _attr(tabla, 198),
+            "crc": _attr(tabla, 199),
+            "smart_hora": int(time.time()),
+        }
+    return {"smart": "no disponible", "smart_hora": int(time.time())}
+
+
+def bucle_smart():
+    time.sleep(60)  # que el sistema termine de arrancar antes de la primera ronda
+    while True:
+        try:
+            for d in leer_discos():
+                disco = d.get("dispositivo")
+                if not disco or not d.get("conectado"):
+                    continue
+                if d["papel"] == "sistema" and not SMART_SISTEMA:
+                    continue
+                datos = leer_smart(disco)
+                with LOCK_SMART:
+                    SMART[disco] = datos
+                time.sleep(5)
+        except Exception:
+            pass
+        time.sleep(INTERVALO_SMART)
+
+
+def estado_smart(s, nombre, hist):
+    """Reglas de PLAN.md §3. Devuelve (estado, avisos). `hist` guarda los últimos contadores."""
+    if not s or s.get("smart") != "ok":
+        return "bien", []
+    est, avisos = "bien", []
+
+    def peor(e, aviso):
+        nonlocal est
+        if ORDEN[e] > ORDEN[est]:
+            est = e
+        avisos.append(aviso)
+
+    if s.get("smart_ok") is False:
+        peor("fallo", "SMART dice que falla")
+    t = s.get("temperatura")
+    if t is not None:
+        lim = (55, 70) if s.get("ssd") else (45, 55)
+        if t >= lim[1]:
+            peor("fallo", f"Muy caliente: {t} °C")
+        elif t >= lim[0]:
+            peor("vigilar", f"Caliente: {t} °C")
+    prev = hist.get(nombre, {})
+    r = s.get("reasignados")
+    if r:
+        if prev.get("reasignados") is not None and r > prev["reasignados"]:
+            peor("fallo", f"Sectores reasignados en aumento: {r}")
+        else:
+            peor("vigilar", f"Sectores reasignados: {r}")
+    for clave, texto in (("pendientes", "Sectores pendientes"), ("incorregibles", "Sectores incorregibles")):
+        if s.get(clave):
+            peor("fallo", f"{texto}: {s[clave]}")
+    c = s.get("crc")
+    if c is not None and prev.get("crc") is not None and c > prev["crc"]:
+        peor("vigilar", "Errores de conexión en aumento (cable o adaptador)")
+    ciclos = s.get("ciclos")
+    if ciclos and ciclos >= 600000:
+        peor("vigilar", f"Muchos ciclos de cabezal: {num(ciclos / 1e6, 1)} M")
+    return est, avisos
+
+
 # ---------- reglas ----------
 
 ORDEN = {"bien": 0, "vigilar": 1, "fallo": 2}
@@ -221,13 +333,30 @@ def ficha(nombre, papel, ruta, dispositivo):
         return d
     lee, escribe = ACT.de(disco) if disco else (0.0, 0.0)
     est, aviso = estado_espacio(libre, total)
+    with LOCK_SMART:
+        s = dict(SMART.get(disco) or {})
+    if s:
+        d.update(s)
+    elif papel == "sistema" and not SMART_SISTEMA:
+        d["smart"] = "desactivado"
+    with LOCK_ESTADO:
+        e = leer_estado()
+        base = e.setdefault("base", {})
+        if s.get("smart") == "ok" and nombre not in base:
+            # Valores de referencia: «en aumento» se mide contra la primera lectura.
+            base[nombre] = {"reasignados": s.get("reasignados"), "crc": s.get("crc")}
+            guardar_estado(e)
+    est_s, avisos_s = estado_smart(s, nombre, base)
+    avisos = ([aviso] if aviso else []) + avisos_s
+    if ORDEN[est_s] > ORDEN[est]:
+        est = est_s
     d.update({
         "total": total, "usado": usado, "libre": libre,
         # Igual que `df`: usado / (usado + disponible), redondeando hacia arriba.
         "pct": -(-usado * 100 // (usado + libre)) if (usado + libre) else 0,
         "lee_bps": lee, "escribe_bps": escribe,
         "actividad": "escribiendo" if escribe >= 0.05e6 else "leyendo" if lee >= 0.05e6 else "parado",
-        "estado": est, "avisos": [aviso] if aviso else [],
+        "estado": est, "avisos": avisos,
     })
     return d
 
@@ -381,6 +510,7 @@ class H(BaseHTTPRequestHandler):
 def main():
     ACT.muestrear()
     threading.Thread(target=ACT.bucle, daemon=True).start()
+    threading.Thread(target=bucle_smart, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
 
 

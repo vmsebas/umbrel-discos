@@ -2,7 +2,7 @@ manifestVersion: 1
 id: vmsebas-discos
 category: files
 name: Discos
-version: "0.2.0"
+version: "0.3.0"
 tagline: Capacidad y estado de los discos del Umbrel
 icon: https://raw.githubusercontent.com/vmsebas/umbrel-discos/main/vmsebas-discos/icon.svg
 description: >-
@@ -21,7 +21,7 @@ support: https://github.com/vmsebas/umbrel-discos/issues
 port: 4874
 gallery: []
 releaseNotes: >-
-  Widget vertical: una columna por disco con su espacio libre.
+  Salud de los discos (temperatura, horas, ciclos, sectores) cada 30 minutos.
 dependencies: []
 path: ""
 defaultUsername: ""

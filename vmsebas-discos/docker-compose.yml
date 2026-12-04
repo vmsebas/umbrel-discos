@@ -8,12 +8,22 @@ services:
 
   app:
     image: ghcr.io/vmsebas/umbrel-discos:0.2.0@sha256:3647ebbfcb4025ce7c475bd0a2a6f996494eb1cf7c6783b35dd2528bf39db7db
-    user: "1000:1000"
+    # Root dentro del contenedor porque smartctl lo necesita para hablar con el disco.
+    # Queda acotado: sin capacidades salvo SYS_RAWIO, sistema de archivos de solo lectura
+    # y los discos (/dev/sd*, mayor 8) solo para LEER: el kernel rechaza abrirlos para escribir.
+    user: "0:0"
     init: true
     restart: on-failure
     read_only: true
     cap_drop:
       - ALL
+    cap_add:
+      - SYS_RAWIO
+      # Para poder seguir escribiendo su estado en /data (creado por la versión anterior
+      # con otro usuario). Todo lo demás está montado en solo lectura.
+      - DAC_OVERRIDE
+    device_cgroup_rules:
+      - "b 8:* r"
     security_opt:
       - "no-new-privileges:true"
     volumes:
@@ -21,3 +31,5 @@ services:
       - ${APP_DATA_DIR}/data:/data
       # Discos externos, solo lectura. rslave: ve también los discos que se conecten después.
       - ${UMBREL_ROOT}/external:/mnt/external:ro,rslave
+      # Nodos de dispositivo, para smartctl. Solo lectura (ver device_cgroup_rules).
+      - /dev:/host-dev:ro
