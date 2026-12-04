@@ -2,7 +2,7 @@ manifestVersion: 1
 id: vmsebas-discos
 category: files
 name: Discos
-version: "0.1.1"
+version: "0.2.0"
 tagline: Capacidad y estado de los discos del Umbrel
 icon: https://raw.githubusercontent.com/vmsebas/umbrel-discos/main/vmsebas-discos/icon.svg
 description: >-
@@ -21,30 +21,27 @@ support: https://github.com/vmsebas/umbrel-discos/issues
 port: 4874
 gallery: []
 releaseNotes: >-
-  Arregla el widget de la pantalla principal (salía con guiones).
+  Widget vertical: una columna por disco con su espacio libre.
 dependencies: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
 widgets:
   - id: "discos"
-    type: "four-stats"
+    type: "three-stats"
     refresh: "30s"
     endpoint: "app:3000/widgets/discos"
     link: ""
     example:
-      type: "four-stats"
+      type: "three-stats"
       link: ""
       items:
-        - title: "SSD sistema"
-          text: "8 %"
-          subtext: "210 GB libres"
-        - title: "Almacen"
-          text: "1 %"
-          subtext: "2,9 TB libres"
-        - title: "Copias"
-          text: "3 %"
-          subtext: "3,8 TB libres"
-        - title: "Estado"
-          text: "Todo bien"
-          subtext: "3 / 3 conectados"
+        - icon: "system-widget-storage"
+          subtext: "SSD sistema"
+          text: "230 GB"
+        - icon: "database"
+          subtext: "Almacen"
+          text: "2,8 TB"
+        - icon: "database"
+          subtext: "Copias"
+          text: "3,7 TB"

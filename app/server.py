@@ -285,17 +285,26 @@ def texto_estado(r):
 
 
 def widget(discos):
-    r = resumen(discos)
+    """Widget vertical de Umbrel (three-stats): una columna por disco, como CPU/Memoria/Almacenamiento.
+
+    Cada columna: icono, nombre del disco y espacio libre. Si un disco falta o tiene un aviso,
+    el icono cambia a un triángulo. Además se envía `detalle` con todos los datos, que la
+    interfaz de Umbrel ignora y que usa el panel de discos.
+    """
     items = []
-    celdas = [d for d in discos if d["conectado"]][:3]
-    for d in celdas:
-        items.append({"title": d["nombre"], "text": f"{d['pct']} %", "subtext": f"{tam(d['libre'])} libres"})
+    for d in discos[:3]:
+        if not d["conectado"]:
+            items.append({"icon": "alert-triangle", "subtext": d["nombre"], "text": "Falta"})
+            continue
+        icono = "system-widget-storage" if d["papel"] == "sistema" else "database"
+        if d["estado"] != "bien":
+            icono = "alert-triangle"
+        items.append({"icon": icono, "subtext": d["nombre"], "text": tam(d["libre"])})
     while len(items) < 3:
-        items.append({"title": "—", "text": "—", "subtext": ""})
-    items.append({"title": "Estado", "text": texto_estado(r),
-                  "subtext": f"{r['conectados']} / {r['total']} conectados"})
+        items.append({"icon": "database-off", "subtext": "Sin disco", "text": "—"})
     # Umbrel exige "refresh" en la respuesta (lo pasa por ms()); sin él, el widget sale con guiones.
-    return {"type": "four-stats", "refresh": "30s", "link": "", "items": items}
+    return {"type": "three-stats", "refresh": "30s", "link": "", "items": items,
+            "detalle": {"discos": discos, "resumen": resumen(discos), "hora": int(time.time())}}
 
 
 # ---------- caché ----------
