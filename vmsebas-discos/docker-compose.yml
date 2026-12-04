@@ -7,7 +7,7 @@ services:
       APP_PORT: 3000
 
   app:
-    image: ghcr.io/vmsebas/umbrel-discos:0.2.0@sha256:3647ebbfcb4025ce7c475bd0a2a6f996494eb1cf7c6783b35dd2528bf39db7db
+    image: ghcr.io/vmsebas/umbrel-discos:0.3.0@sha256:266cce8d0d37ae99140171f8308f354527bcaa0e4a50b3de916056ef408ea3d1
     # Root dentro del contenedor porque smartctl lo necesita para hablar con el disco.
     # Queda acotado: sin capacidades salvo SYS_RAWIO, sistema de archivos de solo lectura
     # y los discos (/dev/sd*, mayor 8) solo para LEER: el kernel rechaza abrirlos para escribir.
