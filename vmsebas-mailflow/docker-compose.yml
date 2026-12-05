@@ -1,0 +1,86 @@
+version: "3.7"
+
+# MailFlow Plus: el docker-compose de la app oficial de Umbrel (getumbrel/umbrel-apps, mailflow 4.5.2)
+# con tres cambios: imágenes propias (repo privado), otro id y puerto, y la
+# clave de cifrado leída de un archivo, para poder restaurar una copia de la MailFlow oficial.
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: vmsebas-mailflow_frontend_1
+      APP_PORT: 80
+
+  frontend:
+    image: ghcr.io/vmsebas/mailflow-frontend:4.5.2-custom.1@sha256:512daa85eac42fcf848a19536168daca8b654a2e28348a296af233df347ccf23
+    restart: on-failure
+    stop_grace_period: 1m
+    environment:
+      TLS_MODE: "off"
+      BACKEND_HOST: vmsebas-mailflow_backend_1
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO/dev/null http://127.0.0.1:2080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  backend:
+    image: ghcr.io/vmsebas/mailflow-backend:4.5.2-custom.1@sha256:6270e7cea384a8d722901d492f56639eff8e958574fce7b8c7b7529ffb5f072d
+    restart: on-failure
+    stop_grace_period: 1m
+    # Si existe data/clave/encryption.key (copiada de la app oficial con copiar-clave.sh), se usa
+    # esa clave; si no, la propia de esta app. Así una copia de la oficial se puede restaurar aquí.
+    command:
+      - sh
+      - -c
+      - 'if [ -s /clave/encryption.key ]; then ENCRYPTION_KEY="$$(tr -d "[:space:]" < /clave/encryption.key)"; export ENCRYPTION_KEY; fi; exec node src/index.js'
+    volumes:
+      - ${APP_DATA_DIR}/data/clave:/clave:ro
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      APP_URL: "http://${DEVICE_DOMAIN_NAME}:3396"
+      FRONTEND_URL: "http://${DEVICE_DOMAIN_NAME}:3396"
+      SESSION_SECRET: "${APP_SEED}"
+      ENCRYPTION_KEY: "${APP_SEED}"
+      DB_HOST: vmsebas-mailflow_postgres_1
+      DB_PORT: 5432
+      DB_NAME: mailflow
+      DB_USER: mailflow
+      DB_PASSWORD: mailflow
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
+      VAPID_PUBLIC_KEY: ""
+      VAPID_PRIVATE_KEY: ""
+      VAPID_SUBJECT: ""
+      IMAP_MAX_PERSISTENT_PER_HOST: ""
+      TRUST_PROXY_HOPS: 2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  postgres:
+    image: postgres:16-alpine@sha256:16bc17c64a573ef34162af9298258d1aec548232985b33ed7b1eac33ba35c229
+    user: "1000:1000"
+    restart: on-failure
+    environment:
+      POSTGRES_DB: mailflow
+      POSTGRES_USER: mailflow
+      POSTGRES_PASSWORD: mailflow
+    volumes:
+      - ${APP_DATA_DIR}/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mailflow -d mailflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
