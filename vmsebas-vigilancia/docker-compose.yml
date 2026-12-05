@@ -7,7 +7,7 @@ services:
       APP_PORT: 3000
 
   app:
-    image: ghcr.io/vmsebas/umbrel-discos:0.4.0@sha256:PENDIENTE
+    image: ghcr.io/vmsebas/umbrel-discos:0.4.0@sha256:3368786485d23bad74273bf134b59d36e2f17c5a57edd6acc3999af3ff13b8a3
     # Misma imagen que Discos; esta app arranca vigilancia.py.
     command: ["python3", "/app/vigilancia.py"]
     # Permisos totales A PROPÓSITO (ver PLAN.md §9): para poder parar una prueba (badblocks),
