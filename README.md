@@ -17,3 +17,8 @@ Solo lee: nunca escribe en los discos ni lee la configuración de Umbrel. Detall
 ## Licencia
 
 MIT.
+
+
+## Vigilancia
+
+Segunda app de la tienda: temperaturas de la Raspberry y los discos, con avisos a Uptime Kuma, corte de pruebas y apagado ordenado. Tiene permisos totales a propósito; ver PLAN.md §9. Empieza en modo simulacro.
