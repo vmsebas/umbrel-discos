@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vigilancia</title>
+<style>
+  :root { color-scheme: dark; --bien:#3ecf8e; --aviso:#f5b041; --corte:#ff8a3d; --apagar:#ff5c5c; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; font-family:-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+         background: radial-gradient(1200px 600px at 20% -10%, #2b2f4a 0%, transparent 60%), #0e0f14; color:#f2f3f7; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 48px; }
+  header { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:18px; }
+  h1 { font-size:22px; margin:0; font-weight:600; } h2 { font-size:15px; margin:0 0 10px; font-weight:600; opacity:.8; }
+  .tarjeta { background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.08); border-radius:20px; padding:18px; margin-bottom:14px; }
+  .chip { font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; }
+  .bien { background:rgba(62,207,142,.15); color:var(--bien); } .aviso { background:rgba(245,176,65,.15); color:var(--aviso); }
+  .corte { background:rgba(255,138,61,.15); color:var(--corte); } .apagar { background:rgba(255,92,92,.15); color:var(--apagar); }
+  .datos { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:10px; }
+  .dato { background:rgba(255,255,255,.04); border-radius:12px; padding:10px 12px; }
+  .dato b { display:block; font-size:20px; font-weight:600; } .dato span { font-size:12px; opacity:.6; }
+  .simu { background:rgba(245,176,65,.12); color:var(--aviso); border-radius:12px; padding:10px 12px; font-size:13px; margin-bottom:14px; }
+  pre { font-size:11px; white-space:pre-wrap; opacity:.75; margin:0; max-height:240px; overflow:auto; }
+  label { font-size:13px; opacity:.8; display:block; margin:10px 0 4px; }
+  input { width:100%; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.15); color:inherit; border-radius:10px; padding:8px 10px; font-size:13px; }
+  button { background:none; border:1px solid rgba(255,255,255,.25); color:inherit; border-radius:10px; padding:7px 12px; font-size:13px; cursor:pointer; margin-top:10px; }
+  .umb { font-size:13px; opacity:.75; line-height:1.6; } svg { width:100%; height:120px; }
+  footer { font-size:12px; opacity:.5; text-align:center; margin-top:18px; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Vigilancia</h1><span id="nivel" class="chip">…</span></header>
+  <div id="simu" class="simu" hidden>Modo simulacro: avisa, pero no para pruebas, no duerme discos ni apaga la Raspberry.</div>
+  <section class="tarjeta"><h2>Ahora</h2><div id="datos" class="datos"></div></section>
+  <section class="tarjeta"><h2>Últimas 24 horas</h2><svg id="graf" viewBox="0 0 600 120" preserveAspectRatio="none"></svg><div id="leyenda" class="umb"></div></section>
+  <section class="tarjeta"><h2>Umbrales (°C): aviso / corte / apagar</h2><div id="umbrales" class="umb"></div></section>
+  <section class="tarjeta"><h2>Sucesos</h2><pre id="eventos"></pre></section>
+  <section class="tarjeta"><h2>Ajustes</h2>
+    <label>URL del monitor Push de Uptime Kuma (<span id="kumaest">sin configurar</span>)</label>
+    <input id="kuma" placeholder="http://umbrel.local:8385/api/push/…" autocomplete="off">
+    <button onclick="guardarKuma()">Guardar URL</button>
+    <div><button id="btnsimu" onclick="cambiarSimu()">…</button></div>
+    <div id="msg" class="umb"></div>
+  </section>
+  <footer id="pie"></footer>
+</main>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ETQ = {bien:'Todo bien', aviso:'Aviso', corte:'Corte', apagar:'Apagando'};
+const COL = ['#6c8cff','#3ecf8e','#f5b041','#a46cff','#ff5c5c','#4dd0e1'];
+let simu = true;
+function grafico(lineas) {
+  const series = {};
+  lineas.forEach((l, i) => l.trim().split(';').slice(1, -1).forEach(p => {
+    const [k, v] = p.split('='); const n = parseFloat(v);
+    if (!isNaN(n)) (series[k] = series[k] || []).push([i, n]);
+  }));
+  const N = Math.max(lineas.length - 1, 1);
+  let svg = '', ley = '';
+  [30, 50, 70].forEach(y => { const yy = 120 - (y - 20) * 2; svg += `<line x1="0" x2="600" y1="${yy}" y2="${yy}" stroke="rgba(255,255,255,.08)"/><text x="2" y="${yy - 2}" font-size="9" fill="rgba(255,255,255,.4)">${y}</text>`; });
+  Object.entries(series).forEach(([k, pts], j) => {
+    const c = COL[j % COL.length];
+    svg += `<polyline fill="none" stroke="${c}" stroke-width="1.5" points="${pts.map(([i, v]) => `${(i / N * 600).toFixed(1)},${(120 - (v - 20) * 2).toFixed(1)}`).join(' ')}"/>`;
+    ley += `<span style="color:${c}">● ${esc(k)}</span> &nbsp;`;
+  });
+  document.getElementById('graf').innerHTML = svg;
+  document.getElementById('leyenda').innerHTML = ley || 'Sin datos todavía';
+}
+async function cargar() {
+  const e = await (await fetch('api/estado')).json();
+  const n = document.getElementById('nivel'); n.textContent = ETQ[e.nivel] || '…'; n.className = 'chip ' + (e.nivel || '');
+  simu = e.config.simulacro;
+  document.getElementById('simu').hidden = !simu;
+  document.getElementById('btnsimu').textContent = simu ? 'Quitar simulacro (activar cortes y apagado)' : 'Volver a simulacro';
+  document.getElementById('kumaest').textContent = e.config.kuma_url ? 'configurada' : 'sin configurar';
+  let h = `<div class="dato"><span>Raspberry</span><b>${e.cpu ?? '—'} °C</b></div>`;
+  (e.discos || []).forEach(d => { h += `<div class="dato"><span>${esc(d.nombre)}</span><b>${d.temp ?? '—'}${d.temp != null ? ' °C' : ''}</b><span>${esc(d.nota || '')}</span></div>`; });
+  document.getElementById('datos').innerHTML = h;
+  const c = e.config;
+  document.getElementById('umbrales').innerHTML =
+    `Raspberry: ${c.cpu.join(' / ')}<br>Discos: ${c.hdd.join(' / ')}<br>SSD: ${c.ssd.join(' / ')}<br>` +
+    `Corte tras ${c.lecturas_corte} min seguidos; apagado tras ${c.lecturas_apagar} lecturas seguidas. ` +
+    `«${esc(c.disco_pruebas)}» se lee cada minuto; los demás cada ${c.minutos_otros} min; el SSD del sistema nunca.`;
+  document.getElementById('eventos').textContent = (e.eventos || []).slice().reverse().join('') || 'Sin sucesos';
+  grafico(e.historial || []);
+  document.getElementById('pie').textContent = e.hora ? 'Última lectura: ' + new Date(e.hora * 1000).toLocaleTimeString('es-ES') : 'Esperando la primera lectura…';
+}
+async function enviar(datos) {
+  const r = await fetch('api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(datos)});
+  const j = await r.json(); document.getElementById('msg').textContent = j.error || 'Guardado.'; cargar();
+}
+function guardarKuma() { enviar({kuma_url: document.getElementById('kuma').value}); document.getElementById('kuma').value = ''; }
+function cambiarSimu() { enviar({simulacro: !simu}); }
+cargar(); setInterval(cargar, 30000);
+</script>
+</body>
+</html>

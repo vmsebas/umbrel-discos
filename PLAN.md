@@ -134,3 +134,17 @@ El id de la app debe llevar el prefijo de la tienda (`vmsebas-…`) y coincidir 
 1. En Umbrel: **App Store → ⋯ → Community App Stores → Añadir** → `https://github.com/vmsebas/umbrel-discos`.
 2. Instalar **Discos** desde «Tienda de Vitor».
 3. Clic derecho en la pantalla principal → **Editar widgets** → elegir **Discos** (si ya hay 3, quitar uno).
+
+---
+
+## 9. App «Vigilancia» (vmsebas-vigilancia), añadida el 5-12-2026
+
+App aparte de Discos, pedida por Vitor para vigilar temperaturas antes de la prueba larga del Toshiba (badblocks de solo lectura en el disco «Pruebas»). Sustituye al script provisional `vigilancia.sh` (temporizador systemd en el host).
+
+- **Por qué aparte y con permisos totales:** Discos es de solo lectura (§5) y debe seguir así. Vigilancia tiene que actuar: parar `badblocks`, dormir el disco de pruebas (`hdparm -y`) y apagar la Pi (`nsenter -t 1 … systemctl poweroff`). Eso exige `privileged: true` y `pid: host`. Vitor lo aprobó el 5-12-2026. Las reglas 1, 3 y 5 de §5 **no** se aplican a esta app; la 2, 4 y 6 sí (no monta `umbrel.yaml`, imagen fijada por digest, sin secretos en el repo).
+- **Lectura, cada minuto:** temperatura de la CPU (`/sys/class/thermal/thermal_zone0/temp`). SMART con `smartctl -n standby -i -A` (no despierta discos dormidos): el disco de pruebas cada minuto, los demás cada 5 min, el SSD del sistema **nunca** (se detecta por el montaje de `/home/umbrel/umbrel` y, por si acaso, por el modelo `WDS250G2B0A`).
+- **Umbrales (°C), aviso / corte / apagar:** Raspberry 70 / 80 / 85; discos 50 / 55 / 60; SSD 60 / 65 / 70. Fuentes: WD Red 0–65 °C, WD Blue 3,5" y Toshiba MD04 0–60 °C, la Pi 5 frena a 80 y 85 °C.
+- **Acciones:** aviso → Uptime Kuma (Push `status=down`). Corte (2 lecturas seguidas) → para `badblocks` y duerme el disco de pruebas (los demás solo si no están montados). Apagar (5 lecturas seguidas) → apagado ordenado de la Pi.
+- **Modo simulacro** activado al instalar: solo apunta lo que haría. Se quita desde la página de la app.
+- **Configuración** en `${APP_DATA_DIR}/data/config.json`, editable desde la página (la URL Push de Uptime Kuma la pega Vitor ahí; no va en el repo). Registro en `temperaturas.csv` y `eventos.log`.
+- **Imagen:** la misma de Discos (`ghcr.io/vmsebas/umbrel-discos`, desde la 0.4.0), que ya incluye `vigilancia.py`; el compose de Vigilancia arranca ese archivo. Así no hace falta otro flujo de GitHub Actions. Discos sigue fijada a su propio digest.

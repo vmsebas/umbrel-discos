@@ -1,0 +1,49 @@
+manifestVersion: 1
+id: vmsebas-vigilancia
+category: files
+name: Vigilancia
+version: "0.1.0"
+tagline: Temperaturas de la Raspberry y los discos, con avisos y corte seguro
+icon: https://raw.githubusercontent.com/vmsebas/umbrel-discos/main/vmsebas-vigilancia/icon.svg
+description: >-
+  Cada minuto lee la temperatura de la Raspberry y de los discos externos (sin despertar
+  los dormidos y sin tocar el SSD del sistema). Si algo se calienta avisa a Uptime Kuma;
+  si sigue caliente para las pruebas (badblocks) y duerme el disco de pruebas; y como
+  último recurso apaga la Raspberry de forma ordenada.
+
+
+  Tiene permisos totales sobre el equipo para poder cortar y apagar. Empieza en modo
+  simulacro: solo apunta lo que haría hasta que se desactive en su página.
+developer: Vitor
+website: https://github.com/vmsebas/umbrel-discos
+submitter: vmsebas
+submission: https://github.com/vmsebas/umbrel-discos
+repo: https://github.com/vmsebas/umbrel-discos
+support: https://github.com/vmsebas/umbrel-discos/issues
+port: 4875
+gallery: []
+releaseNotes: >-
+  Primera versión: temperaturas, avisos a Uptime Kuma, corte y apagado (en simulacro).
+dependencies: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+widgets:
+  - id: "vigilancia"
+    type: "three-stats"
+    refresh: "30s"
+    endpoint: "app:3000/widgets/vigilancia"
+    link: ""
+    example:
+      type: "three-stats"
+      link: ""
+      items:
+        - icon: "cpu"
+          subtext: "Raspberry"
+          text: "52 °C"
+        - icon: "temperature"
+          subtext: "Pruebas"
+          text: "41 °C"
+        - icon: "shield-check"
+          subtext: "Vigilancia"
+          text: "Todo bien"
