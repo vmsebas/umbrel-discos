@@ -1,12 +1,12 @@
 manifestVersion: 1
 id: vmsebas-mailflow
 category: networking
-name: MailFlow Vitor
-version: "4.5.2-vitor.1"
+name: MailFlow Plus
+version: "4.5.2-plus.1"
 tagline: Tu MailFlow con funciones propias estilo Spark
 icon: https://raw.githubusercontent.com/vmsebas/umbrel-discos/main/vmsebas-mailflow/icon.svg
 description: >-
-  Copia personal de MailFlow (código abierto, AGPL-3.0, de maathimself) con plugins propios:
+  Versión propia de MailFlow (código abierto, AGPL-3.0, de maathimself) con plugins propios:
   agrupar el correo por remitente en la bandeja. Se instala aparte de la app oficial, con sus
   propios datos; la oficial no se toca.
 
@@ -14,7 +14,7 @@ description: >-
   Para traer las cuentas: en la MailFlow oficial, Ajustes › Copia de seguridad › Configuración,
   y restaurarla aquí. Antes hay que copiar la clave de cifrado de la oficial (script
   copiar-clave.sh en el repositorio).
-developer: Vitor (sobre MailFlow de maathimself)
+developer: vmsebas (sobre MailFlow de maathimself)
 website: https://mailflow.sh
 submitter: vmsebas
 submission: https://github.com/vmsebas/umbrel-discos
