@@ -33,6 +33,8 @@
   <header><h1>Vigilancia</h1><span id="nivel" class="chip">…</span></header>
   <div id="simu" class="simu" hidden>Modo simulacro: avisa, pero no para pruebas, no duerme discos ni apaga la Raspberry.</div>
   <section class="tarjeta"><h2>Ahora</h2><div id="datos" class="datos"></div></section>
+  <section class="tarjeta"><h2>Wi-Fi</h2><div id="wifi" class="umb">…</div><pre id="wifireg" style="margin-top:8px"></pre>
+    <button id="btnwifi" onclick="cambiarWifi()">…</button></section>
   <section class="tarjeta"><h2>Últimas 24 horas</h2><svg id="graf" viewBox="0 0 600 120" preserveAspectRatio="none"></svg><div id="leyenda" class="umb"></div></section>
   <section class="tarjeta"><h2>Umbrales (°C): aviso / corte / apagar</h2><div id="umbrales" class="umb"></div></section>
   <section class="tarjeta"><h2>Sucesos</h2><pre id="eventos"></pre></section>
@@ -49,7 +51,7 @@
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ETQ = {bien:'Todo bien', aviso:'Aviso', corte:'Corte', apagar:'Apagando'};
 const COL = ['#6c8cff','#3ecf8e','#f5b041','#a46cff','#ff5c5c','#4dd0e1'];
-let simu = true;
+let simu = true, wifiOn = true;
 function grafico(lineas) {
   const series = {};
   lineas.forEach((l, i) => l.trim().split(';').slice(1, -1).forEach(p => {
@@ -82,6 +84,12 @@ async function cargar() {
     `Raspberry: ${c.cpu.join(' / ')}<br>Discos: ${c.hdd.join(' / ')}<br>SSD: ${c.ssd.join(' / ')}<br>` +
     `Corte tras ${c.lecturas_corte} min seguidos; apagado tras ${c.lecturas_apagar} lecturas seguidas. ` +
     `«${esc(c.disco_pruebas)}» se lee cada minuto; los demás cada ${c.minutos_otros} min; el SSD del sistema nunca.`;
+  const w = e.wifi || {}; wifiOn = c.wifi_vigia !== false;
+  document.getElementById('wifi').innerHTML = (w.hora ? (w.red ? '<span class="chip bien">Con red</span>' : `<span class="chip apagar">Sin red · ${w.fallos} fallos</span>`) : 'Esperando la primera comprobación…') +
+    '<br>Cada 2 min. Sin red: a los 4 min reconecta, a los 8 min apaga y enciende el Wi-Fi, y a los 20 min reinicia la Pi (solo si lleva más de 6 h encendida y no hay un análisis de disco en marcha). Funciona aunque esté el simulacro.' +
+    (w.pasivo ? '<br>Ahora solo mira: sigue activo el vigilante antiguo del sistema.' : '') + (wifiOn ? '' : '<br><b>Desactivado: solo mira.</b>');
+  document.getElementById('wifireg').textContent = (w.registro || []).slice().reverse().join('');
+  document.getElementById('btnwifi').textContent = wifiOn ? 'Desactivar el vigilante del Wi-Fi' : 'Activar el vigilante del Wi-Fi';
   document.getElementById('eventos').textContent = (e.eventos || []).slice().reverse().join('') || 'Sin sucesos';
   grafico(e.historial || []);
   document.getElementById('pie').textContent = e.hora ? 'Última lectura: ' + new Date(e.hora * 1000).toLocaleTimeString('es-ES') : 'Esperando la primera lectura…';
@@ -92,6 +100,7 @@ async function enviar(datos) {
 }
 function guardarKuma() { enviar({kuma_url: document.getElementById('kuma').value}); document.getElementById('kuma').value = ''; }
 function cambiarSimu() { enviar({simulacro: !simu}); }
+function cambiarWifi() { enviar({wifi_vigia: !wifiOn}); }
 cargar(); setInterval(cargar, 30000);
 </script>
 </body>

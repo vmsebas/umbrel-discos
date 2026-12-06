@@ -161,3 +161,16 @@ Pedida por Vitor para ver el análisis del Toshiba 4 TB (y de futuros discos) co
 - **Colores por tramo:** rojo = errores de lectura, pendientes o incorregibles > 0; naranja = los reasignados suben respecto al tramo anterior (o a `reasignados_inicio`); amarillo = lectura por debajo del 90 % de la mediana de los 5 tramos vecinos a cada lado (relativo, porque un disco va más lento hacia el final); verde = bien; gris = sin leer; azul = leyendo ahora.
 - **Estado:** «Analizando» si el CSV se escribió hace menos de 3 tramos (mín. 15 min); «Parado» si no; «Terminado» con todos los tramos. Fin estimado = mediana de los últimos 20 tramos × tramos que faltan.
 - El Toshiba empezó con el script antiguo en `~/toshiba-mapa.csv`; se ve en la página con un enlace duro (`ln`) a `~/mapas/toshiba.csv`, que sigue al fichero porque el script escribe con `>>`.
+
+---
+
+## 11. Vigilante del Wi-Fi en Vigilancia, añadido el 6-12-2026
+
+La Pi va por Wi-Fi hasta que la torre esté junto al router. La noche del 5 al 6 de diciembre estuvo 12 h asociada al Wi-Fi sin pasar datos. Se puso un vigilante con un temporizador systemd en `/etc`, pero umbrelOS borra lo que está fuera de `/home/umbrel` al reiniciar, así que pasa a la app Vigilancia (que ya tiene `privileged` y `pid: host`).
+
+- Cada 2 min, desde el espacio de red del equipo (`nsenter -t 1 -n`), `ping` a la puerta de enlace, a 1.1.1.1 y a 8.8.8.8. Si responde uno, hay red.
+- Sin red: fallo 2 (~4 min) `nmcli device reconnect wlan0`; fallo 4 (~8 min) y luego cada 3 fallos, `nmcli radio wifi off/on`; desde el fallo 10 (~20 min), `systemctl reboot` del equipo, solo si lleva más de 6 h encendido y no hay `badblocks` ni `mapa.sh` en marcha.
+- Al arrancar quita el ahorro de energía del Wi-Fi (`802-11-wireless.powersave 2` en la conexión de `wlan0`).
+- No depende del simulacro (ese es para las temperaturas). Se desactiva desde la página («solo mira»).
+- Si el temporizador antiguo `wifi-vigia.timer` sigue activo en el host, la app solo mira, para no actuar dos veces.
+- Registro en `/home/umbrel/wifi-vigia/registro.log` (mismo sitio que el script antiguo) y en la página.
