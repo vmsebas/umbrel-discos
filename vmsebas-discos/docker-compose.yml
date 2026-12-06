@@ -33,3 +33,5 @@ services:
       - ${UMBREL_ROOT}/external:/mnt/external:ro,rslave
       # Nodos de dispositivo, para smartctl. Solo lectura (ver device_cgroup_rules).
       - /dev:/host-dev:ro
+      # Mapas de superficie que escribe mapa.sh en el host. Solo lectura.
+      - /home/umbrel/mapas:/mapas:ro

@@ -148,3 +148,16 @@ App aparte de Discos, pedida por Vitor para vigilar temperaturas antes de la pru
 - **Modo simulacro** activado al instalar: solo apunta lo que haría. Se quita desde la página de la app.
 - **Configuración** en `${APP_DATA_DIR}/data/config.json`, editable desde la página (la URL Push de Uptime Kuma la pega Vitor ahí; no va en el repo). Registro en `temperaturas.csv` y `eventos.log`.
 - **Imagen:** la misma de Discos (`ghcr.io/vmsebas/umbrel-discos`, desde la 0.4.0), que ya incluye `vigilancia.py`; el compose de Vigilancia arranca ese archivo. Así no hace falta otro flujo de GitHub Actions. Discos sigue fijada a su propio digest.
+
+---
+
+## 10. Página «Mapa» (mapa de superficie), añadida el 6-12-2026
+
+Pedida por Vitor para ver el análisis del Toshiba 4 TB (y de futuros discos) como un mapa de cuadraditos de colores, al estilo de Victoria o HD Sentinel. Antes se miró lo que ya existe: no hay nada gratuito que lo haga dentro de Umbrel (Scrutiny solo enseña SMART; Sectorama mide la velocidad en unos pocos puntos; Victoria, HD Sentinel y MHDD son de Windows).
+
+- **Quién escanea:** `scripts/mapa.sh`, en el host, como servicio `systemd-run`. Lee el disco entero por tramos de 10 GiB con `dd iflag=direct` a `/dev/null` (solo lectura) y apunta por tramo velocidad, errores de lectura y SMART (5, 197, 198, 194). Se niega a analizar un disco montado. Pausa a 55 °C y sigue al bajar de 45 °C.
+- **Dónde deja los datos:** `/home/umbrel/mapas/<nombre>.csv` y `<nombre>.json` (modelo, `total_GB`, `reasignados_inicio`). Discos monta esa carpeta en solo lectura en `/mapas`. Nada más de `/home/umbrel` se monta (§5.2).
+- **Discos solo pinta:** `/api/mapas`, `/api/mapa?nombre=` y la página `/mapa` (enlace al final de la ficha). La app no lanza escaneos: §5 sigue igual.
+- **Colores por tramo:** rojo = errores de lectura, pendientes o incorregibles > 0; naranja = los reasignados suben respecto al tramo anterior (o a `reasignados_inicio`); amarillo = lectura por debajo del 90 % de la mediana de los 5 tramos vecinos a cada lado (relativo, porque un disco va más lento hacia el final); verde = bien; gris = sin leer; azul = leyendo ahora.
+- **Estado:** «Analizando» si el CSV se escribió hace menos de 3 tramos (mín. 15 min); «Parado» si no; «Terminado» con todos los tramos. Fin estimado = mediana de los últimos 20 tramos × tramos que faltan.
+- El Toshiba empezó con el script antiguo en `~/toshiba-mapa.csv`; se ve en la página con un enlace duro (`ln`) a `~/mapas/toshiba.csv`, que sigue al fichero porque el script escribe con `>>`.
