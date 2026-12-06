@@ -159,7 +159,7 @@ Pedida por Vitor para ver el análisis del Toshiba 4 TB (y de futuros discos) co
 - **Dónde deja los datos:** `/home/umbrel/mapas/<nombre>.csv` y `<nombre>.json` (modelo, `total_GB`, `reasignados_inicio`). Discos monta esa carpeta en solo lectura en `/mapas`. Nada más de `/home/umbrel` se monta (§5.2).
 - **Discos solo pinta:** `/api/mapas`, `/api/mapa?nombre=` y la página `/mapa` (enlace al final de la ficha). La app no lanza escaneos: §5 sigue igual.
 - **Colores por tramo:** rojo = errores de lectura, pendientes o incorregibles > 0; naranja = los reasignados suben respecto al tramo anterior (o a `reasignados_inicio`); amarillo = lectura por debajo del 90 % de la mediana de los 5 tramos vecinos a cada lado (relativo, porque un disco va más lento hacia el final); verde = bien; gris = sin leer; azul = leyendo ahora.
-- **Estado:** «Analizando» si el CSV se escribió hace menos de 3 tramos (mín. 15 min); «Parado» si no; «Terminado» con todos los tramos. Fin estimado = mediana de los últimos 20 tramos × tramos que faltan.
+- **Estado:** «Analizando» si el CSV se escribió hace menos de 3 tramos (mín. 15 min); «Parado» si no; «Terminado» con todos los tramos. Velocidad «ahora», tiempo por tramo y fin estimado = mediana de los últimos 5 tramos completos (la velocidad cambia con el puerto USB: el Toshiba pasó de 36 a ~165 MB/s al moverlo al hub); la media global se muestra aparte.
 - El Toshiba empezó con el script antiguo en `~/toshiba-mapa.csv`; se ve en la página con un enlace duro (`ln`) a `~/mapas/toshiba.csv`, que sigue al fichero porque el script escribe con `>>`.
 
 ---
