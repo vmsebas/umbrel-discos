@@ -446,6 +446,7 @@ COLUMNAS = ("tramo", "desde_GB", "hasta_GB", "segundos", "MB_s", "errores_lectur
             "reasignados", "pendientes", "incorregibles", "temp_C")
 LENTO = 0.9   # lento: por debajo del 90 % de la mediana de los tramos vecinos
 VECINOS = 5
+RECIENTES = 5  # tramos para la velocidad y el fin estimado «de ahora»
 
 
 def _num(x):
@@ -546,8 +547,12 @@ def leer_mapa(nombre, ahora=None):
     n_total = int(-(-total_gb // tramo_gb)) if total_gb else len(filas)
     n_total = max(n_total, (filas[-1]["tramo"] + 1) if filas else 0)
     leido_gb = sum(f["hasta_GB"] - f["desde_GB"] for f in filas)
-    segundos = [f["segundos"] for f in filas if f["segundos"]]
-    seg_tramo = _mediana(segundos[-20:]) if segundos else None
+    # Ritmo «ahora»: los últimos tramos completos (el último puede ser más corto), porque la
+    # velocidad cambia con el puerto USB y con la posición en el disco.
+    completos = [f for f in filas if abs((f["hasta_GB"] - f["desde_GB"]) - tramo_gb) < 0.01]
+    segundos = [f["segundos"] for f in completos if f["segundos"]]
+    seg_tramo = _mediana(segundos[-RECIENTES:]) if segundos else None
+    vel_ahora = _mediana([f["MB_s"] for f in completos if f["MB_s"]][-RECIENTES:])
     terminado = bool(filas) and len(filas) >= n_total
     ahora = ahora or time.time()
     # «En marcha» si el CSV se ha escrito hace poco (margen para pausas por temperatura).
@@ -576,7 +581,7 @@ def leer_mapa(nombre, ahora=None):
         "fin_estimado": int(fin) if fin else None,
         "seg_tramo": seg_tramo,
         "cuenta": cuenta,
-        "velocidad": {"media": sum(vel) / len(vel), "min": min(vel), "max": max(vel)} if vel else None,
+        "velocidad": {"ahora": vel_ahora, "media": sum(vel) / len(vel), "min": min(vel), "max": max(vel)} if vel else None,
         "temperatura": {"ahora": temps[-1], "max": max(temps)} if temps else None,
         "reasignados": {"inicio": int(base if base is not None else reas[0]), "ahora": int(max(reas))} if reas else None,
         "errores": sum(int(f["errores_lectura"] or 0) for f in filas),

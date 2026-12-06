@@ -45,6 +45,16 @@ class Mapa(unittest.TestCase):
         self.escribir([f"{n},{n*10},{n*10+10},284,36.0,0,0,0,0,44\n" for n in range(2)], {"total_GB": 100})
         self.assertEqual(self.s.leer_mapa("d", ahora=time.time() + 7200)["estado"], "parado")
 
+    def test_ritmo_de_ahora_tras_cambiar_de_puerto(self):
+        # 22 tramos a 36 MB/s (puerto lento) y 6 a 160 MB/s (hub USB 3): manda lo reciente.
+        filas = [f"{n},{n*10},{n*10+10},{284 if n < 22 else 64},{36.0 if n < 22 else 160.0},0,0,0,0,44\n" for n in range(28)]
+        self.escribir(filas, {"total_GB": 3726.02})
+        m = self.s.leer_mapa("d")
+        self.assertEqual(m["seg_tramo"], 64)
+        self.assertEqual(m["velocidad"]["ahora"], 160.0)
+        self.assertLess(m["fin_estimado"] - m["actualizado"], 345 * 64 + 1)
+        self.assertEqual(m["cuenta"]["lento"], 0)
+
     def test_nombre_peligroso(self):
         self.assertIsNone(self.s.leer_mapa("../etc/passwd"))
 

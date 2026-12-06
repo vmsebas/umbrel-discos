@@ -159,5 +159,37 @@ Pedida por Vitor para ver el análisis del Toshiba 4 TB (y de futuros discos) co
 - **Dónde deja los datos:** `/home/umbrel/mapas/<nombre>.csv` y `<nombre>.json` (modelo, `total_GB`, `reasignados_inicio`). Discos monta esa carpeta en solo lectura en `/mapas`. Nada más de `/home/umbrel` se monta (§5.2).
 - **Discos solo pinta:** `/api/mapas`, `/api/mapa?nombre=` y la página `/mapa` (enlace al final de la ficha). La app no lanza escaneos: §5 sigue igual.
 - **Colores por tramo:** rojo = errores de lectura, pendientes o incorregibles > 0; naranja = los reasignados suben respecto al tramo anterior (o a `reasignados_inicio`); amarillo = lectura por debajo del 90 % de la mediana de los 5 tramos vecinos a cada lado (relativo, porque un disco va más lento hacia el final); verde = bien; gris = sin leer; azul = leyendo ahora.
-- **Estado:** «Analizando» si el CSV se escribió hace menos de 3 tramos (mín. 15 min); «Parado» si no; «Terminado» con todos los tramos. Fin estimado = mediana de los últimos 20 tramos × tramos que faltan.
+- **Estado:** «Analizando» si el CSV se escribió hace menos de 3 tramos (mín. 15 min); «Parado» si no; «Terminado» con todos los tramos. Velocidad «ahora», tiempo por tramo y fin estimado = mediana de los últimos 5 tramos completos (la velocidad cambia con el puerto USB: el Toshiba pasó de 36 a ~165 MB/s al moverlo al hub); la media global se muestra aparte.
 - El Toshiba empezó con el script antiguo en `~/toshiba-mapa.csv`; se ve en la página con un enlace duro (`ln`) a `~/mapas/toshiba.csv`, que sigue al fichero porque el script escribe con `>>`.
+
+---
+
+## 11. Vigilante del Wi-Fi en Vigilancia, añadido el 6-12-2026
+
+La Pi va por Wi-Fi hasta que la torre esté junto al router. La noche del 5 al 6 de diciembre estuvo 12 h asociada al Wi-Fi sin pasar datos. Se puso un vigilante con un temporizador systemd en `/etc`, pero umbrelOS borra lo que está fuera de `/home/umbrel` al reiniciar, así que pasa a la app Vigilancia (que ya tiene `privileged` y `pid: host`).
+
+- Cada 2 min, desde el espacio de red del equipo (`nsenter -t 1 -n`), `ping` a la puerta de enlace, a 1.1.1.1 y a 8.8.8.8. Si responde uno, hay red.
+- Sin red: fallo 2 (~4 min) `nmcli device reconnect wlan0`; fallo 4 (~8 min) y luego cada 3 fallos, `nmcli radio wifi off/on`; desde el fallo 10 (~20 min), `systemctl reboot` del equipo, solo si lleva más de 6 h encendido y no hay `badblocks` ni `mapa.sh` en marcha.
+- Al arrancar quita el ahorro de energía del Wi-Fi (`802-11-wireless.powersave 2` en la conexión de `wlan0`).
+- No depende del simulacro (ese es para las temperaturas). Se desactiva desde la página («solo mira»).
+- Si el temporizador antiguo `wifi-vigia.timer` sigue activo en el host, la app solo mira, para no actuar dos veces.
+- Registro en `/home/umbrel/wifi-vigia/registro.log` (mismo sitio que el script antiguo) y en la página.
+
+---
+
+## 12. App «Servidor» (Discos + Vigilancia + pruebas), decidida el 6-12-2026
+
+Vitor no quiere muchas apps y pidió poder lanzar, con un botón y sobre cualquier disco (también nuevos), una prueba de **lectura** o de **escritura**. Se buscó antes: no hay app; lo que se usa son scripts de terminal (Spearfoot `disk-burnin.sh`, `bht`). Decisión de Vitor: una sola app **Servidor** (`vmsebas-servidor`) con dos piezas por dentro, como MailFlow Plus. MailFlow Plus sigue aparte.
+
+- **`web`** (detrás de `app_proxy`): `server.py`. Mismos permisos mínimos que Discos (§5): widget, ficha, mapas, y las páginas Vigilancia y Pruebas. No toca nada: lo que actúa lo pide a `vigilante`.
+- **`vigilante`** (sin página propia, no sale por `app_proxy`): `vigilancia.py` con `privileged` y `pid: host` (§9): temperaturas, Wi-Fi (§11) y el motor de pruebas. Su API de escritura exige la cabecera `X-Token` = `${APP_SEED}`, que solo conocen las dos piezas: la red de Docker de Umbrel la comparten todas las apps.
+- **Pruebas** (`pruebas.py`, en `vigilante`):
+  - Lectura: `dd iflag=direct` a `/dev/null` por tramos de 10 GiB (como `mapa.sh`).
+  - Escritura rápida: `badblocks -w -t 0xaa` por tramo (escribe y comprueba). Completa: 4 patrones (`0xaa 0x55 0xff 0x00`).
+  - Antes y después: SMART (5, 197, 198, 194) y autotest corto. Veredicto: **retirar** si hay errores, pendientes o incorregibles; **vigilar** si suben los reasignados; **apto** si no.
+  - Pausa a 55 °C, sigue a 45 °C. Pausar, parar y reanudar desde el último tramo. Tras un reinicio la prueba queda «parada» (no se reanuda sola).
+  - Resultado en `/home/umbrel/mapas/<id>.csv` + `.json`, el mismo formato que lee la página Mapa.
+- **Salvaguardas de escritura** (las comprueba `vigilante`, no la página): nunca el SSD del sistema; nunca un disco con algo montado; nunca un disco ocupado por otra prueba o por un proceso del host (`mapa.sh`, `badblocks`, `dd`); hay que escribir el número de serie exacto, que se compara con el que da `smartctl`.
+- **Mudanza:** antes de desinstalar Vigilancia, copiar su `data/` (config con la URL de Uptime Kuma, historial) a `vmsebas-servidor/data/vigilancia/`. Discos solo guarda `estado.json` (discos vistos), que se vuelve a crear solo.
+- Discos y Vigilancia siguen en la tienda hasta que Servidor esté instalada y comprobada; luego se quitan.
+- **Vigilar bien (pedido por Vitor, 6-12-2026):** avisar por **subida** respecto a la lectura anterior, no por valor absoluto, de SMART 5, 187, 188, 197, 198 y 199 (199 suele ser cable o adaptador). Seguir también 193 (ciclos de cabezal; WD los garantiza hasta ~300.000 y Copias pasa de 2,3 millones), 9 (horas) y la temperatura máxima. SMART largo mensual por disco, programado y espaciado. Para un disco reutilizado con zonas excluidas (Toshiba), repetir de vez en cuando la prueba de escritura por partición.

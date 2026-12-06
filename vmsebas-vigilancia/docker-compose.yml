@@ -19,3 +19,5 @@ services:
     restart: unless-stopped
     volumes:
       - ${APP_DATA_DIR}/data:/data
+      # Registro del vigilante del Wi-Fi, en el mismo sitio que el script antiguo del host.
+      - /home/umbrel/wifi-vigia:/wifi-vigia

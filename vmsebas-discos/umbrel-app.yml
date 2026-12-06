@@ -2,7 +2,7 @@ manifestVersion: 1
 id: vmsebas-discos
 category: files
 name: Discos
-version: "0.5.0"
+version: "0.5.1"
 tagline: Capacidad y estado de los discos del Umbrel
 icon: https://raw.githubusercontent.com/vmsebas/umbrel-discos/main/vmsebas-discos/icon.svg
 description: >-
@@ -21,9 +21,8 @@ support: https://github.com/vmsebas/umbrel-discos/issues
 port: 4874
 gallery: []
 releaseNotes: >-
-  Nueva página «Mapa del disco»: análisis de superficie tramo a tramo, con un cuadradito de
-  color por tramo, porcentaje, velocidad, temperatura y hora estimada de fin. Se abre desde
-  el final de la ficha de discos.
+  Mapa del disco: la velocidad, el tiempo por tramo y la hora de fin se calculan con los
+  últimos tramos, así cuadran cuando el disco cambia de puerto USB.
 dependencies: []
 path: ""
 defaultUsername: ""
