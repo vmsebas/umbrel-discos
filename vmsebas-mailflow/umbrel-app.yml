@@ -2,7 +2,7 @@ manifestVersion: 1
 id: vmsebas-mailflow
 category: networking
 name: MailFlow Plus
-version: "1.0.0"
+version: "1.1.0"
 tagline: Tu MailFlow con funciones propias estilo Spark
 icon: https://raw.githubusercontent.com/vmsebas/umbrel-discos/main/vmsebas-mailflow/icon.svg
 description: >-
@@ -23,10 +23,10 @@ support: https://github.com/vmsebas/umbrel-discos/issues
 port: 3396
 gallery: []
 releaseNotes: >-
-  MailFlow Plus 1.0.0, basada en MailFlow 4.5.2. Grupos por remitente como montón de cartas
-  (por empresa; personas de Gmail, Hotmail, iCloud… por separado), colores de cuenta en la
-  bandeja unificada, 1 a 3 líneas de vista previa, temas Spark y el apartado «Novedades» en
-  Ajustes con capturas de cada cambio. Tus cuentas y correos se mantienen.
+  MailFlow Plus 1.1.0. Grupos en una tira fina con «N correos» y más sitio para los correos
+  sueltos; en la bandeja unificada, una raya del color de la cuenta en cada correo; con la
+  barra lateral plegada, cada cuenta en un cuadrado de su color con emoji o iniciales y no
+  leídos; más contraste en modo oscuro. Tus cuentas y correos se mantienen.
 dependencies: []
 path: ""
 defaultUsername: ""
