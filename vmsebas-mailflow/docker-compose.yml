@@ -11,7 +11,7 @@ services:
       APP_PORT: 80
 
   frontend:
-    image: ghcr.io/vmsebas/mailflow-frontend:4.5.2-plus.1.0.0@sha256:98eaf24f7d45a9b10671cedd010f971de25250dfbc17c894e71d803d4cc137e5
+    image: ghcr.io/vmsebas/mailflow-frontend:4.5.2-plus.1.1.0@sha256:24b6e043a37885ad4e2fb731d89a7a9cbd21432b1bb010f3fc58295c8ac02a32
     restart: on-failure
     stop_grace_period: 1m
     environment:
@@ -28,7 +28,7 @@ services:
       start_period: 20s
 
   backend:
-    image: ghcr.io/vmsebas/mailflow-backend:4.5.2-plus.1.0.0@sha256:e87580ad37ae04c9b8518f64e1b6ee52c1a9bae3e8ce421c2cb2a00f49979247
+    image: ghcr.io/vmsebas/mailflow-backend:4.5.2-plus.1.1.0@sha256:d945e34e15983cc1f099074485cb906470d3ffeea10c2ed367343f0c7795915a
     restart: on-failure
     stop_grace_period: 1m
     # Si existe data/clave/encryption.key (copiada de la app oficial con copiar-clave.sh), se usa
