@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mapa del disco</title>
+<style>
+  :root { color-scheme: dark; --bien:#3ecf8e; --lento:#f5d041; --aviso:#ff9f43; --error:#ff5c5c; --nada:rgba(255,255,255,.09); --azul:#6c8cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+         background: radial-gradient(1200px 600px at 20% -10%, #2b2f4a 0%, transparent 60%), #0e0f14; color:#f2f3f7; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  a { color: inherit; }
+  .volver { font-size:13px; opacity:.6; text-decoration:none; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:8px 0 18px; }
+  h1 { font-size: 22px; margin:0; font-weight:600; }
+  select { background: rgba(255,255,255,.08); color:inherit; border:1px solid rgba(255,255,255,.15); border-radius:10px; padding:6px 10px; font-size:13px; }
+  .tarjeta { background: rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.08); border-radius:20px;
+             padding:18px; margin-bottom:14px; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+  .cab { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+  .nombre { font-size:17px; font-weight:600; }
+  .sub { font-size:13px; opacity:.6; margin-top:2px; }
+  .chip { font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; white-space:nowrap; display:inline-flex; align-items:center; gap:6px; }
+  .chip.marcha { background: rgba(108,140,255,.18); color: var(--azul); }
+  .chip.terminado { background: rgba(62,207,142,.15); color: var(--bien); }
+  .chip.parado { background: rgba(255,255,255,.1); color: #c9cbd3; }
+  .chip.marcha::before { content:""; width:7px; height:7px; border-radius:50%; background: var(--azul); animation: latir 1.4s infinite; }
+  @keyframes latir { 0%,100% { opacity:1; } 50% { opacity:.25; } }
+  .grande { font-size:44px; font-weight:700; letter-spacing:-1px; margin-top:14px; line-height:1; }
+  .grande small { font-size:16px; font-weight:500; opacity:.6; letter-spacing:0; margin-left:6px; }
+  .barra { height:10px; background: rgba(255,255,255,.08); border-radius:999px; overflow:hidden; margin:12px 0 4px; display:flex; }
+  .barra > div { height:100%; }
+  .datos { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px,1fr)); gap:10px; margin-top:14px; }
+  .dato { background: rgba(255,255,255,.04); border-radius:12px; padding:10px 12px; }
+  .dato b { display:block; font-size:15px; font-weight:600; }
+  .dato span { font-size:12px; opacity:.6; }
+  .leyenda { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; margin-bottom:12px; }
+  .leyenda span { display:inline-flex; align-items:center; gap:6px; opacity:.85; }
+  .leyenda i, .celda { border-radius:3px; }
+  .leyenda i { width:11px; height:11px; display:inline-block; }
+  .rejilla { display:grid; grid-template-columns: repeat(auto-fill, minmax(13px, 1fr)); gap:3px; }
+  .celda { aspect-ratio: 1; background: var(--nada); cursor:pointer; }
+  .bien { background: var(--bien); } .lento { background: var(--lento); } .aviso { background: var(--aviso); } .error { background: var(--error); }
+  .celda.ahora { background: var(--azul); animation: latir 1.4s infinite; }
+  .celda.sel { outline: 2px solid #fff; outline-offset: 1px; }
+  .escala { display:flex; justify-content:space-between; font-size:11px; opacity:.5; margin-top:6px; }
+  #detalle { margin-top:12px; font-size:13px; background: rgba(255,255,255,.04); border-radius:12px; padding:10px 12px; min-height:40px; }
+  #detalle .t { font-weight:600; }
+  .zona { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-top:1px solid rgba(255,255,255,.06); font-size:13px; cursor:pointer; }
+  .zona:first-of-type { border-top:none; }
+  .zona .tipo { display:inline-flex; align-items:center; gap:8px; }
+  .zona i { width:10px; height:10px; border-radius:3px; display:inline-block; }
+  .vacio { font-size:14px; line-height:1.5; opacity:.8; }
+  h2 { font-size:15px; margin:0 0 10px; font-weight:600; }
+  footer { font-size:12px; opacity:.5; text-align:center; margin-top:18px; }
+</style>
+</head>
+<body>
+<main>
+  <a class="volver" href="./">‹ Discos</a>
+  <header><h1>Mapa del disco</h1><select id="elegir" hidden></select></header>
+  <div id="contenido"><div class="tarjeta vacio">Cargando…</div></div>
+  <footer id="pie"></footer>
+</main>
+<script>
+const fmt = (x, d=1) => (x ?? 0).toLocaleString('es-ES', {minimumFractionDigits:d, maximumFractionDigits:d});
+const gb = g => g >= 1000 ? fmt(g/1000*1.073741824, 2) + ' TB' : fmt(g*1.073741824, 0) + ' GB';  // GiB del CSV -> GB de fabricante
+const hora = t => new Date(t*1000).toLocaleString('es-ES', {weekday:'short', hour:'2-digit', minute:'2-digit'});
+const dur = s => { s = Math.round(s/60); const h = Math.floor(s/60), m = s%60; return h ? `${h} h ${m} min` : `${m} min`; };
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const NOMBRE = {bien:'Bien', lento:'Lento', aviso:'Aviso', error:'Error', nada:'Sin leer'};
+const COLOR = {bien:'var(--bien)', lento:'var(--lento)', aviso:'var(--aviso)', error:'var(--error)'};
+const CHIP = {'en marcha':['marcha','Analizando'], 'terminado':['terminado','Terminado'], 'parado':['parado','Parado']};
+
+let actual = new URLSearchParams(location.search).get('disco');
+let mapa = null, sel = null;
+
+function zonas(m) {
+  // Agrupa tramos seguidos con el mismo estado (no «bien») en zonas.
+  const res = [];
+  for (const t of m.tramos) {
+    const [n, desde, hasta, , , , est] = t;
+    if (est === 'bien') continue;
+    const u = res[res.length - 1];
+    if (u && u.est === est && u.hasta_n === n - 1) { u.hasta = hasta; u.hasta_n = n; u.n++; }
+    else res.push({est, desde, hasta, desde_n:n, hasta_n:n, n:1});
+  }
+  const orden = {error:0, aviso:1, lento:2};
+  return res.sort((a, b) => orden[a.est] - orden[b.est] || a.desde - b.desde);
+}
+
+function detalle(n) {
+  sel = n;
+  document.querySelectorAll('.celda.sel').forEach(c => c.classList.remove('sel'));
+  const c = document.querySelector(`.celda[data-n="${n}"]`);
+  if (c) c.classList.add('sel');
+  const t = mapa.tramos.find(x => x[0] === n);
+  const d = document.getElementById('detalle');
+  if (!t) {
+    const desde = n * mapa.tramo_GB;
+    d.innerHTML = `<span class="t">Tramo ${n}</span> · ${gb(desde)} – ${gb(Math.min(desde + mapa.tramo_GB, mapa.total_GB || desde + mapa.tramo_GB))} · todavía sin leer`;
+    return;
+  }
+  const [, desde, hasta, vel, temp, reas, est, motivos, seg] = t;
+  d.innerHTML = `<span class="t">Tramo ${n} · ${NOMBRE[est]}</span> · ${gb(desde)} – ${gb(hasta)}<br>
+    ${fmt(vel)} MB/s · ${seg ? dur(seg) : '—'} · ${temp ?? '—'} °C · reasignados ${reas ?? '—'}
+    ${motivos.length ? '<br>⚠︎ ' + esc(motivos.join(', ')) : ''}`;
+}
+
+function pintar(m) {
+  mapa = m;
+  const [cls, txt] = CHIP[m.estado];
+  const leidos = new Map(m.tramos.map(t => [t[0], t]));
+  let celdas = '';
+  for (let n = 0; n < m.tramos_total; n++) {
+    const t = leidos.get(n);
+    const c = t ? t[6] : (m.estado === 'en marcha' && n === m.tramos_leidos ? 'ahora' : '');
+    celdas += `<div class="celda ${c}" data-n="${n}" title="Tramo ${n}"></div>`;
+  }
+  const k = m.cuenta, tot = m.tramos_total || 1;
+  const barra = ['bien','lento','aviso','error'].map(e => `<div style="width:${100*k[e]/tot}%;background:${COLOR[e]}"></div>`).join('');
+  const z = zonas(m);
+  const reas = m.reasignados;
+  const subidos = reas ? reas.ahora - reas.inicio : 0;
+  let fin = '—';
+  if (m.estado === 'terminado') fin = 'Terminado';
+  else if (m.fin_estimado) fin = hora(m.fin_estimado);
+  document.getElementById('contenido').innerHTML = `
+  <div class="tarjeta">
+    <div class="cab"><div><div class="nombre">${esc(m.disco)}</div>
+      <div class="sub">Lectura de todo el disco por tramos de ${fmt(m.tramo_GB*1.073741824, 1)} GB · solo lectura</div></div>
+      <span class="chip ${cls}">${txt}</span></div>
+    <div class="grande">${fmt(m.pct)} %<small>${gb(m.leido_GB)} de ${m.total_GB ? gb(m.total_GB) : '—'}</small></div>
+    <div class="barra">${barra}</div>
+    <div class="datos">
+      <div class="dato"><b>${fin}</b><span>${m.estado === 'terminado' ? 'Estado' : 'Fin estimado'}</span></div>
+      <div class="dato"><b>${m.velocidad ? fmt(m.velocidad.media) + ' MB/s' : '—'}</b><span>Velocidad media${m.velocidad ? ` (${fmt(m.velocidad.min)}–${fmt(m.velocidad.max)})` : ''}</span></div>
+      <div class="dato"><b>${m.temperatura ? m.temperatura.ahora + ' °C' : '—'}</b><span>Temperatura${m.temperatura ? ` (máx. ${m.temperatura.max} °C)` : ''}</span></div>
+      <div class="dato"><b>${reas ? reas.ahora.toLocaleString('es-ES') : '—'}</b><span>Reasignados${reas ? (subidos > 0 ? ` (+${subidos} en el mapa)` : ' (sin cambios)') : ''}</span></div>
+      <div class="dato"><b>${m.errores}</b><span>Errores de lectura</span></div>
+      <div class="dato"><b>${m.pendientes}</b><span>Sectores pendientes</span></div>
+      <div class="dato"><b>${m.tramos_leidos} / ${m.tramos_total}</b><span>Tramos leídos</span></div>
+      <div class="dato"><b>${m.seg_tramo ? dur(m.seg_tramo) : '—'}</b><span>Por tramo</span></div>
+    </div>
+  </div>
+  <div class="tarjeta">
+    <div class="leyenda">
+      <span><i class="bien"></i>Bien ${k.bien}</span>
+      <span><i class="lento"></i>Lento ${k.lento}</span>
+      <span><i class="aviso"></i>Aviso ${k.aviso}</span>
+      <span><i class="error"></i>Error ${k.error}</span>
+      <span><i style="background:var(--nada)"></i>Sin leer ${m.tramos_total - m.tramos_leidos}</span>
+      ${m.estado === 'en marcha' ? '<span><i style="background:var(--azul)"></i>Leyendo ahora</span>' : ''}
+    </div>
+    <div class="rejilla" id="rejilla">${celdas}</div>
+    <div class="escala"><span>Principio del disco</span><span>Final</span></div>
+    <div id="detalle">Toca un cuadradito para ver sus datos.</div>
+  </div>
+  <div class="tarjeta">
+    <h2>Zonas con problemas</h2>
+    ${z.length ? z.map(x => `<div class="zona" data-n="${x.desde_n}"><span class="tipo"><i class="${x.est}"></i>${NOMBRE[x.est]}</span>
+        <span>${gb(x.desde)} – ${gb(x.hasta)} · ${x.n} tramo${x.n > 1 ? 's' : ''}</span></div>`).join('')
+      : `<div class="vacio">Ninguna${m.estado === 'terminado' ? '' : ' de momento'}.</div>`}
+  </div>`;
+  document.getElementById('rejilla').addEventListener('click', e => { const n = e.target.dataset.n; if (n) detalle(+n); });
+  document.querySelectorAll('.zona').forEach(el => el.addEventListener('click', () => detalle(+el.dataset.n)));
+  if (sel != null) detalle(sel);
+  document.getElementById('pie').textContent = 'Último tramo escrito: ' + new Date(m.actualizado*1000).toLocaleString('es-ES') + ' · se actualiza solo';
+}
+
+async function cargar() {
+  try {
+    const l = (await (await fetch('api/mapas', {cache:'no-store'})).json()).mapas;
+    const elegir = document.getElementById('elegir');
+    if (!l.length) {
+      document.getElementById('contenido').innerHTML = `<div class="tarjeta vacio">Todavía no hay ningún mapa.<br><br>
+        Los mapas se hacen con <code>mapa.sh</code> en el Umbrel y se guardan en la carpeta <code>~/mapas</code>; aparecen aquí solos.</div>`;
+      return;
+    }
+    if (!actual || !l.some(x => x.nombre === actual)) actual = l[0].nombre;
+    elegir.hidden = l.length < 2;
+    elegir.innerHTML = l.map(x => `<option ${x.nombre === actual ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
+    const r = await fetch('api/mapa?nombre=' + encodeURIComponent(actual), {cache:'no-store'});
+    if (r.ok) pintar(await r.json());
+  } catch (e) {
+    document.getElementById('pie').textContent = 'Sin conexión con el servidor';
+  }
+}
+document.getElementById('elegir').addEventListener('change', e => { actual = e.target.value; sel = null; cargar(); });
+cargar();
+setInterval(cargar, 30000);
+</script>
+</body>
+</html>

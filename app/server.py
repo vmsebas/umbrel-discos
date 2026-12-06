@@ -436,6 +436,156 @@ def widget(discos):
             "detalle": {"discos": discos, "resumen": resumen(discos), "hora": int(time.time())}}
 
 
+# ---------- mapas de superficie (PLAN.md §10) ----------
+#
+# Los escaneos los hace un script en el host (mapa.sh) que escribe un CSV por disco en
+# ~/mapas, montado aquí en solo lectura. Esta app solo los lee y los pinta.
+
+MAPAS = os.environ.get("DISCOS_MAPAS", "/mapas")
+COLUMNAS = ("tramo", "desde_GB", "hasta_GB", "segundos", "MB_s", "errores_lectura",
+            "reasignados", "pendientes", "incorregibles", "temp_C")
+LENTO = 0.9   # lento: por debajo del 90 % de la mediana de los tramos vecinos
+VECINOS = 5
+
+
+def _num(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _mediana(v):
+    v = sorted(v)
+    if not v:
+        return None
+    m = len(v) // 2
+    return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2
+
+
+def lista_mapas():
+    try:
+        nombres = sorted(n[:-4] for n in os.listdir(MAPAS) if n.endswith(".csv"))
+    except OSError:
+        return []
+    res = []
+    for n in nombres:
+        ruta = os.path.join(MAPAS, n + ".csv")
+        try:
+            res.append({"nombre": n, "modificado": int(os.path.getmtime(ruta))})
+        except OSError:
+            pass
+    res.sort(key=lambda m: -m["modificado"])
+    return res
+
+
+def leer_mapa(nombre, ahora=None):
+    """Lee <nombre>.csv (y <nombre>.json opcional) y calcula el color de cada tramo."""
+    if not nombre or "/" in nombre or nombre.startswith("."):
+        return None
+    ruta = os.path.join(MAPAS, nombre + ".csv")
+    try:
+        with open(ruta, encoding="utf-8", errors="replace") as f:
+            lineas = f.read().splitlines()
+        mtime = os.path.getmtime(ruta)
+    except OSError:
+        return None
+    meta = {}
+    try:
+        with open(os.path.join(MAPAS, nombre + ".json")) as f:
+            meta = json.load(f) or {}
+    except (OSError, ValueError):
+        pass
+
+    filas = []
+    for linea in lineas:
+        p = linea.strip().split(",")
+        if len(p) != len(COLUMNAS) or not p[0].strip().isdigit():
+            continue  # cabecera o línea a medio escribir
+        f = {k: _num(v) for k, v in zip(COLUMNAS, p)}
+        f["tramo"] = int(f["tramo"])
+        filas.append(f)
+    filas.sort(key=lambda f: f["tramo"])
+
+    # Reasignados de partida: los del .json si los hay; si no, los del primer tramo.
+    base = _num(meta.get("reasignados_inicio"))
+    previo = base
+    velocidades = [f["MB_s"] for f in filas]
+    for i, f in enumerate(filas):
+        vecinos = [v for v in velocidades[max(0, i - VECINOS):i + VECINOS + 1] if v]
+        ref = _mediana(vecinos)
+        motivos = []
+        estado = "bien"
+        if (f["errores_lectura"] or 0) > 0 or (f["pendientes"] or 0) > 0 or (f["incorregibles"] or 0) > 0:
+            estado = "error"
+            if f["errores_lectura"]:
+                motivos.append(f"{int(f['errores_lectura'])} errores de lectura")
+            if f["pendientes"]:
+                motivos.append(f"{int(f['pendientes'])} sectores pendientes")
+            if f["incorregibles"]:
+                motivos.append(f"{int(f['incorregibles'])} incorregibles")
+        r = f["reasignados"]
+        if r is not None and previo is not None and r > previo:
+            motivos.append(f"reasignados +{int(r - previo)}")
+            if estado == "bien":
+                estado = "aviso"
+        if r is not None:
+            previo = r if previo is None else max(previo, r)
+        if ref and f["MB_s"] is not None and f["MB_s"] < ref * LENTO:
+            motivos.append("lectura lenta")
+            if estado == "bien":
+                estado = "lento"
+        f["estado"], f["motivos"] = estado, motivos
+
+    # Tamaño del disco: del .json o, si no, lo que va leído.
+    total_gb = _num(meta.get("total_GB"))
+    if not total_gb and filas:
+        total_gb = filas[-1]["hasta_GB"]
+    tramo_gb = (filas[0]["hasta_GB"] - filas[0]["desde_GB"]) if filas else 10
+    tramo_gb = tramo_gb or 10
+    n_total = int(-(-total_gb // tramo_gb)) if total_gb else len(filas)
+    n_total = max(n_total, (filas[-1]["tramo"] + 1) if filas else 0)
+    leido_gb = sum(f["hasta_GB"] - f["desde_GB"] for f in filas)
+    segundos = [f["segundos"] for f in filas if f["segundos"]]
+    seg_tramo = _mediana(segundos[-20:]) if segundos else None
+    terminado = bool(filas) and len(filas) >= n_total
+    ahora = ahora or time.time()
+    # «En marcha» si el CSV se ha escrito hace poco (margen para pausas por temperatura).
+    margen = max(900, 3 * (seg_tramo or 300))
+    en_marcha = not terminado and (ahora - mtime) < margen
+    restantes = max(0, n_total - len(filas))
+    fin = mtime + restantes * seg_tramo if (seg_tramo and restantes and en_marcha) else None
+
+    cuenta = {k: 0 for k in ("bien", "lento", "aviso", "error")}
+    for f in filas:
+        cuenta[f["estado"]] += 1
+    temps = [f["temp_C"] for f in filas if f["temp_C"] is not None]
+    reas = [f["reasignados"] for f in filas if f["reasignados"] is not None]
+    vel = [v for v in velocidades if v]
+    return {
+        "nombre": nombre,
+        "disco": meta.get("disco") or nombre,
+        "tramo_GB": tramo_gb,
+        "total_GB": total_gb,
+        "tramos_total": n_total,
+        "tramos_leidos": len(filas),
+        "leido_GB": leido_gb,
+        "pct": round(100 * len(filas) / n_total, 1) if n_total else 0,
+        "estado": "terminado" if terminado else "en marcha" if en_marcha else "parado",
+        "actualizado": int(mtime),
+        "fin_estimado": int(fin) if fin else None,
+        "seg_tramo": seg_tramo,
+        "cuenta": cuenta,
+        "velocidad": {"media": sum(vel) / len(vel), "min": min(vel), "max": max(vel)} if vel else None,
+        "temperatura": {"ahora": temps[-1], "max": max(temps)} if temps else None,
+        "reasignados": {"inicio": int(base if base is not None else reas[0]), "ahora": int(max(reas))} if reas else None,
+        "errores": sum(int(f["errores_lectura"] or 0) for f in filas),
+        "pendientes": int(filas[-1]["pendientes"] or 0) if filas else 0,
+        "tramos": [[f["tramo"], f["desde_GB"], f["hasta_GB"], f["MB_s"], f["temp_C"],
+                    f["reasignados"], f["estado"], f["motivos"], f["segundos"]] for f in filas],
+    }
+
+
 # ---------- caché ----------
 
 class Cache:
@@ -477,11 +627,17 @@ class H(BaseHTTPRequestHandler):
         if ruta == "/api/discos":
             discos = CACHE.get()
             return self._json({"discos": discos, "resumen": resumen(discos), "hora": int(time.time())})
+        if ruta == "/api/mapas":
+            return self._json({"mapas": lista_mapas()})
+        if ruta == "/api/mapa":
+            m = leer_mapa((parse_qs(urlparse(self.path).query).get("nombre") or [""])[0])
+            return self._json(m) if m else self._json({"error": "no existe"}, 404)
         if ruta == "/salud":
             return self._json({"ok": True})
-        if ruta in ("/", "/index.html"):
+        paginas = {"/": "index.html", "/index.html": "index.html", "/mapa": "mapa.html", "/mapa.html": "mapa.html"}
+        if ruta in paginas:
             try:
-                with open(os.path.join(STATIC, "index.html"), "rb") as f:
+                with open(os.path.join(STATIC, paginas[ruta]), "rb") as f:
                     cuerpo = f.read()
             except OSError:
                 return self._json({"error": "sin interfaz"}, 500)
