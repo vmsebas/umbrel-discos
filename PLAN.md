@@ -174,3 +174,22 @@ La Pi va por Wi-Fi hasta que la torre esté junto al router. La noche del 5 al 6
 - No depende del simulacro (ese es para las temperaturas). Se desactiva desde la página («solo mira»).
 - Si el temporizador antiguo `wifi-vigia.timer` sigue activo en el host, la app solo mira, para no actuar dos veces.
 - Registro en `/home/umbrel/wifi-vigia/registro.log` (mismo sitio que el script antiguo) y en la página.
+
+---
+
+## 12. App «Servidor» (Discos + Vigilancia + pruebas), decidida el 6-12-2026
+
+Vitor no quiere muchas apps y pidió poder lanzar, con un botón y sobre cualquier disco (también nuevos), una prueba de **lectura** o de **escritura**. Se buscó antes: no hay app; lo que se usa son scripts de terminal (Spearfoot `disk-burnin.sh`, `bht`). Decisión de Vitor: una sola app **Servidor** (`vmsebas-servidor`) con dos piezas por dentro, como MailFlow Plus. MailFlow Plus sigue aparte.
+
+- **`web`** (detrás de `app_proxy`): `server.py`. Mismos permisos mínimos que Discos (§5): widget, ficha, mapas, y las páginas Vigilancia y Pruebas. No toca nada: lo que actúa lo pide a `vigilante`.
+- **`vigilante`** (sin página propia, no sale por `app_proxy`): `vigilancia.py` con `privileged` y `pid: host` (§9): temperaturas, Wi-Fi (§11) y el motor de pruebas. Su API de escritura exige la cabecera `X-Token` = `${APP_SEED}`, que solo conocen las dos piezas: la red de Docker de Umbrel la comparten todas las apps.
+- **Pruebas** (`pruebas.py`, en `vigilante`):
+  - Lectura: `dd iflag=direct` a `/dev/null` por tramos de 10 GiB (como `mapa.sh`).
+  - Escritura rápida: `badblocks -w -t 0xaa` por tramo (escribe y comprueba). Completa: 4 patrones (`0xaa 0x55 0xff 0x00`).
+  - Antes y después: SMART (5, 197, 198, 194) y autotest corto. Veredicto: **retirar** si hay errores, pendientes o incorregibles; **vigilar** si suben los reasignados; **apto** si no.
+  - Pausa a 55 °C, sigue a 45 °C. Pausar, parar y reanudar desde el último tramo. Tras un reinicio la prueba queda «parada» (no se reanuda sola).
+  - Resultado en `/home/umbrel/mapas/<id>.csv` + `.json`, el mismo formato que lee la página Mapa.
+- **Salvaguardas de escritura** (las comprueba `vigilante`, no la página): nunca el SSD del sistema; nunca un disco con algo montado; nunca un disco ocupado por otra prueba o por un proceso del host (`mapa.sh`, `badblocks`, `dd`); hay que escribir el número de serie exacto, que se compara con el que da `smartctl`.
+- **Mudanza:** antes de desinstalar Vigilancia, copiar su `data/` (config con la URL de Uptime Kuma, historial) a `vmsebas-servidor/data/vigilancia/`. Discos solo guarda `estado.json` (discos vistos), que se vuelve a crear solo.
+- Discos y Vigilancia siguen en la tienda hasta que Servidor esté instalada y comprobada; luego se quitan.
+- **Vigilar bien (pedido por Vitor, 6-12-2026):** avisar por **subida** respecto a la lectura anterior, no por valor absoluto, de SMART 5, 187, 188, 197, 198 y 199 (199 suele ser cable o adaptador). Seguir también 193 (ciclos de cabezal; WD los garantiza hasta ~300.000 y Copias pasa de 2,3 millones), 9 (horas) y la temperatura máxima. SMART largo mensual por disco, programado y espaciado. Para un disco reutilizado con zonas excluidas (Toshiba), repetir de vez en cuando la prueba de escritura por partición.
