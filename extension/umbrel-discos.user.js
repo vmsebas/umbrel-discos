@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Umbrel Discos
-// @description  Widget y ventana de discos dentro de Umbrel (datos de la app «Discos»). Solo lee.
-// @version      0.1.0
+// @name         Umbrel Servidor
+// @description  Widget de discos y ventana de la app «Servidor» dentro de Umbrel. Solo lee.
+// @version      0.2.0
 // @match        *://umbrel.local/*
 // @match        *://umbrel/*
 // @run-at       document-idle
@@ -17,7 +17,8 @@
 
 (() => {
   'use strict'
-  const WIDGET_ID = 'vmsebas-discos:discos'
+  const WIDGET_ID = 'vmsebas-servidor:discos'
+  const PUERTO = 4876
   const ETIQUETA = 'Discos'
   const TOKEN_KEY = 'umbrel-auth-token'
   let detalle = null
@@ -42,7 +43,6 @@
       if (d && d.detalle) detalle = d.detalle
     } catch (e) {}
     pintarWidget()
-    if (ventana) pintarVentana()
   }
 
   // ---------- formato ----------
@@ -52,14 +52,8 @@
     for (const [u, f] of [['TB', 1e12], ['GB', 1e9], ['MB', 1e6]]) if (b >= f) { const v = b / f; return fmt(v, v >= 100 ? 0 : 1) + ' ' + u }
     return b + ' B'
   }
-  const vel = (b) => (b < 5e4 ? '0 MB/s' : fmt(b / 1e6, 1) + ' MB/s')
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]))
-  const ETIQ = {bien: 'Bien', vigilar: 'Vigilar', fallo: 'Fallo'}
-  const ACT = {parado: 'Parado', leyendo: 'Leyendo', escribiendo: 'Escribiendo'}
   const COLOR = {bien: '#3ecf8e', vigilar: '#f5b041', fallo: '#ff5c5c'}
-  const miles = (n) => (n == null ? '—' : Math.round(n).toLocaleString('es-ES'))
-  function ciclos(n) { return n == null ? '—' : n >= 1e6 ? fmt(n / 1e6, 1) + ' M' : miles(n) }
-  function haceMin(t) { if (!t) return null; const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? 'ahora' : `hace ${m} min` }
 
   // ---------- estilos ----------
   const CSS = `
@@ -77,6 +71,7 @@
   .vd-dl{width:100%;max-width:760px;background:rgba(20,20,28,.72);border:1px solid rgba(255,255,255,.1);border-radius:28px;padding:26px 22px}
   .vd-h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}
   .vd-h h1{font-size:28px;font-weight:700;margin:0;letter-spacing:-.5px}
+  .vd-if{width:min(1240px,100%);height:86vh;border:1px solid rgba(255,255,255,.1);border-radius:22px;background:#23282E;display:block}
   .vd-x{position:fixed;bottom:4vh;left:50%;transform:translateX(-50%);width:44px;height:44px;border-radius:50%;border:0;background:rgba(40,40,48,.9);color:#fff;font-size:20px;cursor:pointer}
   .vd-c{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);border-radius:20px;padding:16px;margin-top:12px}
   .vd-ch{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
@@ -149,63 +144,21 @@
   }
 
   // ---------- ventana ----------
-  function tarjeta(d) {
-    if (!d.conectado) {
-      const visto = d.visto ? new Date(d.visto * 1000).toLocaleString('es-ES') : '—'
-      return `<div class="vd-c" style="opacity:.75"><div class="vd-ch"><div><div class="vd-t">${esc(d.nombre)}</div><div class="vd-m">${esc(d.modelo)}${d.total ? ' · ' + tam(d.total) : ''}</div></div><span class="vd-chip" style="background:rgba(255,92,92,.18);color:${COLOR.fallo}">Desconectado</span></div><div class="vd-a">Visto por última vez: ${visto}</div></div>`
-    }
-    const papel = d.papel === 'sistema' ? 'Almacenamiento interno' : 'Disco externo'
-    const modelo = d.modelo_real || d.modelo
-    const datos = []
-    if (d.temperatura != null) datos.push([`${d.temperatura} °C`, 'Temperatura'])
-    if (d.horas != null) datos.push([`${miles(d.horas)} h`, 'Encendido'])
-    if (d.ciclos != null) datos.push([ciclos(d.ciclos), 'Ciclos de cabezal'])
-    if (d.reasignados != null) datos.push([miles((d.reasignados || 0) + (d.pendientes || 0)), 'Sectores malos'])
-    datos.push([ACT[d.actividad] || '—', 'Actividad'])
-    datos.push([vel(d.lee_bps), 'Lectura'])
-    datos.push([vel(d.escribe_bps), 'Escritura'])
-    let salud = ''
-    if (d.smart === 'ok') salud = `Salud leída ${haceMin(d.smart_hora)}`
-    else if (d.smart === 'desactivado') salud = 'Salud no leída (SSD del sistema, por prudencia)'
-    else if (d.smart) salud = 'Salud: el adaptador no la da'
-    else salud = 'Salud: primera lectura en curso'
-    const c = COLOR[d.estado]
-    return `<div class="vd-c"><div class="vd-ch"><div><div class="vd-t">${esc(d.nombre)}</div><div class="vd-m">${papel}${modelo ? ' · ' + esc(modelo) : ''}</div></div><span class="vd-chip" style="background:${c}2e;color:${c}">${ETIQ[d.estado]}</span></div>
-      <div class="vd-b vd-big"><i style="width:${Math.max(d.pct, 1)}%${d.estado !== 'bien' ? ';background:' + c : ''}"></i></div>
-      <div class="vd-cf"><span>${tam(d.usado)} usados (${d.pct} %)</span><span>${tam(d.libre)} libres de ${tam(d.total)}</span></div>
-      <div class="vd-g">${datos.map(([v, k]) => `<div class="vd-d"><b>${esc(v)}</b><span>${k}</span></div>`).join('')}</div>
-      ${(d.avisos || []).map((a) => `<div class="vd-a">⚠︎ ${esc(a)}</div>`).join('')}
-      <div class="vd-m" style="margin-top:10px">${salud}</div></div>`
-  }
-  function pintarVentana() {
-    if (!ventana) return
-    const dl = ventana.querySelector('.vd-dl')
-    if (!detalle) { dl.innerHTML = '<div class="vd-h"><h1>Discos</h1></div><p>Cargando…</p>'; return }
-    const r = detalle.resumen
-    dl.innerHTML = `<div class="vd-h"><h1>Discos</h1><span style="opacity:.7;font-size:14px">${r.conectados}/${r.total} conectados · ${resumenTexto(r)}</span></div>
-      ${detalle.discos.map(tarjeta).join('')}
-      <div class="vd-f">Actualizado: ${new Date(detalle.hora * 1000).toLocaleTimeString('es-ES')} · <a href="#" data-vd-pestana>abrir en pestaña</a></div>`
-  }
-  let reloj = null
   function abrir() {
     if (ventana) return
     estilos()
     ventana = document.createElement('div')
     ventana.className = 'vd-ov'
-    ventana.innerHTML = '<div class="vd-dl"></div><button class="vd-x" aria-label="Cerrar">✕</button>'
+    // La app entera dentro de Umbrel: misma máquina, otro puerto; la sesión de Umbrel vale.
+    ventana.innerHTML = `<iframe class="vd-if" src="${location.protocol}//${location.hostname}:${PUERTO}/" title="Servidor"></iframe><button class="vd-x" aria-label="Cerrar">✕</button>`
     ventana.addEventListener('click', (e) => {
       if (e.target === ventana || e.target.closest('.vd-x')) return cerrar()
-      if (e.target.closest('[data-vd-pestana]')) { e.preventDefault(); window.open(`${location.protocol}//${location.hostname}:4874/`, '_blank'); cerrar() }
     })
     document.body.appendChild(ventana)
-    pintarVentana()
-    cargar()
-    reloj = setInterval(cargar, 10000)
   }
   function cerrar() {
     if (ventana) ventana.remove()
     ventana = null
-    clearInterval(reloj)
   }
 
   // ---------- eventos ----------

@@ -199,6 +199,10 @@ def guardar_estado(e):
 # sistema queda fuera salvo DISCOS_SMART_SISTEMA=1, porque un fallo USB ahí tumba Umbrel.
 
 import subprocess
+import urllib.error
+import urllib.request
+
+import panel
 
 DEV = os.environ.get("DISCOS_DEV", "/host-dev")
 INTERVALO_SMART = int(os.environ.get("DISCOS_SMART_MIN", "30")) * 60
@@ -212,6 +216,19 @@ def _attr(tabla, ident):
         if a.get("id") == ident:
             return (a.get("raw") or {}).get("value")
     return None
+
+
+def _autotest(j):
+    """El último autotest SMART: {ok: True|False|None (cancelado), texto, horas, largo}, o None si no hay."""
+    tabla = ((j.get("ata_smart_self_test_log") or {}).get("standard") or {}).get("table") or []
+    if not tabla:
+        return None
+    t = tabla[0]
+    st = t.get("status") or {}
+    codigo = (st.get("value") or 0) >> 4      # nibble alto: resultado; bajo: % que faltaba
+    ok = True if codigo == 0 else None if codigo in (1, 2, 15) else False
+    return {"ok": ok, "texto": st.get("string", ""), "horas": t.get("lifetime_hours"),
+            "largo": "xtended" in ((t.get("type") or {}).get("string") or "")}
 
 
 def leer_smart(disco):
@@ -240,6 +257,10 @@ def leer_smart(disco):
             "pendientes": _attr(tabla, 197),
             "incorregibles": _attr(tabla, 198),
             "crc": _attr(tabla, 199),
+            "reportados": _attr(tabla, 187),
+            "timeouts": _attr(tabla, 188),
+            "serie": j.get("serial_number"),
+            "autotest": _autotest(j),
             "smart_hora": int(time.time()),
         }
     return {"smart": "no disponible", "smart_hora": int(time.time())}
@@ -258,6 +279,7 @@ def bucle_smart():
                 datos = leer_smart(disco)
                 with LOCK_SMART:
                     SMART[disco] = datos
+                panel.registrar_smart(datos.get("serie") or d["nombre"], datos, d["nombre"])
                 time.sleep(5)
         except Exception:
             pass
@@ -299,7 +321,7 @@ def estado_smart(s, nombre, hist):
     if c is not None and prev.get("crc") is not None and c > prev["crc"]:
         peor("vigilar", "Errores de conexión en aumento (cable o adaptador)")
     ciclos = s.get("ciclos")
-    if ciclos and ciclos >= 600000:
+    if ciclos and ciclos >= CICLOS_LIMITE:
         peor("vigilar", f"Muchos ciclos de cabezal: {num(ciclos / 1e6, 1)} M")
     return est, avisos
 
@@ -307,6 +329,7 @@ def estado_smart(s, nombre, hist):
 # ---------- reglas ----------
 
 ORDEN = {"bien": 0, "vigilar": 1, "fallo": 2}
+CICLOS_LIMITE = 300000  # WD y la mayoría garantizan ~300.000 ciclos de carga del cabezal
 
 
 def estado_espacio(libre, total):
@@ -361,6 +384,23 @@ def ficha(nombre, papel, ruta, dispositivo):
     return d
 
 
+def suelto(disco):
+    d = {"papel": "suelto", "conectado": True}
+    d.update(info_disco(disco))
+    d["nombre"] = d.get("modelo") or disco
+    with LOCK_SMART:
+        sm = dict(SMART.get(disco) or {})
+    d.update(sm)
+    with LOCK_ESTADO:
+        base = leer_estado().get("base", {})
+    est, avisos = estado_smart(sm, d["nombre"], base)
+    d.update(estado=est, avisos=avisos, actividad="parado", lee_bps=0, escribe_bps=0)
+    lee, escribe = ACT.de(disco)
+    d.update(lee_bps=lee, escribe_bps=escribe,
+             actividad="escribiendo" if escribe >= 0.05e6 else "leyendo" if lee >= 0.05e6 else "parado")
+    return d
+
+
 def leer_discos():
     mnt = montajes()
     discos = [ficha("SSD sistema", "sistema", DATA_DIR, mnt.get(DATA_DIR))]
@@ -374,6 +414,15 @@ def leer_discos():
     except OSError:
         pass
     discos += externos
+
+    # Discos conectados pero sin montar (uno de pruebas, uno nuevo): sin capacidad, con SMART.
+    usados = {d.get("dispositivo") for d in discos}
+    try:
+        for n in sorted(os.listdir(os.path.join(SYS, "block"))):
+            if n.startswith("sd") and n not in usados and "/usb" in os.path.realpath(os.path.join(SYS, "block", n)):
+                discos.append(suelto(n))
+    except OSError:
+        pass
 
     with LOCK_ESTADO:
         e = leer_estado()
@@ -446,6 +495,7 @@ COLUMNAS = ("tramo", "desde_GB", "hasta_GB", "segundos", "MB_s", "errores_lectur
             "reasignados", "pendientes", "incorregibles", "temp_C")
 LENTO = 0.9   # lento: por debajo del 90 % de la mediana de los tramos vecinos
 VECINOS = 5
+RECIENTES = 5  # tramos para la velocidad y el fin estimado «de ahora»
 
 
 def _num(x):
@@ -472,9 +522,17 @@ def lista_mapas():
     for n in nombres:
         ruta = os.path.join(MAPAS, n + ".csv")
         try:
-            res.append({"nombre": n, "modificado": int(os.path.getmtime(ruta))})
+            item = {"nombre": n, "modificado": int(os.path.getmtime(ruta))}
         except OSError:
+            continue
+        try:
+            with open(os.path.join(MAPAS, n + ".json")) as f:
+                meta = json.load(f)
+            if isinstance(meta, dict):
+                item.update({k: meta[k] for k in ("disco", "serie", "tipo_nombre", "inicio") if k in meta})
+        except (OSError, ValueError):
             pass
+        res.append(item)
     res.sort(key=lambda m: -m["modificado"])
     return res
 
@@ -546,8 +604,12 @@ def leer_mapa(nombre, ahora=None):
     n_total = int(-(-total_gb // tramo_gb)) if total_gb else len(filas)
     n_total = max(n_total, (filas[-1]["tramo"] + 1) if filas else 0)
     leido_gb = sum(f["hasta_GB"] - f["desde_GB"] for f in filas)
-    segundos = [f["segundos"] for f in filas if f["segundos"]]
-    seg_tramo = _mediana(segundos[-20:]) if segundos else None
+    # Ritmo «ahora»: los últimos tramos completos (el último puede ser más corto), porque la
+    # velocidad cambia con el puerto USB y con la posición en el disco.
+    completos = [f for f in filas if abs((f["hasta_GB"] - f["desde_GB"]) - tramo_gb) < 0.01]
+    segundos = [f["segundos"] for f in completos if f["segundos"]]
+    seg_tramo = _mediana(segundos[-RECIENTES:]) if segundos else None
+    vel_ahora = _mediana([f["MB_s"] for f in completos if f["MB_s"]][-RECIENTES:])
     terminado = bool(filas) and len(filas) >= n_total
     ahora = ahora or time.time()
     # «En marcha» si el CSV se ha escrito hace poco (margen para pausas por temperatura).
@@ -576,7 +638,7 @@ def leer_mapa(nombre, ahora=None):
         "fin_estimado": int(fin) if fin else None,
         "seg_tramo": seg_tramo,
         "cuenta": cuenta,
-        "velocidad": {"media": sum(vel) / len(vel), "min": min(vel), "max": max(vel)} if vel else None,
+        "velocidad": {"ahora": vel_ahora, "media": sum(vel) / len(vel), "min": min(vel), "max": max(vel)} if vel else None,
         "temperatura": {"ahora": temps[-1], "max": max(temps)} if temps else None,
         "reasignados": {"inicio": int(base if base is not None else reas[0]), "ahora": int(max(reas))} if reas else None,
         "errores": sum(int(f["errores_lectura"] or 0) for f in filas),
@@ -584,6 +646,105 @@ def leer_mapa(nombre, ahora=None):
         "tramos": [[f["tramo"], f["desde_GB"], f["hasta_GB"], f["MB_s"], f["temp_C"],
                     f["reasignados"], f["estado"], f["motivos"], f["segundos"]] for f in filas],
     }
+
+
+# ---------- app Servidor: pieza vigilante y panel (PLAN.md §12) ----------
+
+VIGILANTE = os.environ.get("DISCOS_VIGILANTE", "")       # p. ej. http://vmsebas-servidor_vigilante_1:3001
+TOKEN = os.environ.get("DISCOS_TOKEN", "")
+_VIG_CACHE = {}
+
+
+def vig(ruta, cuerpo=None, ttl=15):
+    """Pide algo a la pieza vigilante. GET con caché corta; POST con el token. None si no responde."""
+    if not VIGILANTE:
+        return None
+    if cuerpo is None:
+        c = _VIG_CACHE.get(ruta)
+        if c and time.monotonic() - c[0] < ttl:
+            return c[1]
+    req = urllib.request.Request(VIGILANTE + ruta, method="GET" if cuerpo is None else "POST",
+                                 data=None if cuerpo is None else cuerpo,
+                                 headers={"Content-Type": "application/json", "X-Token": TOKEN})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            datos = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            datos = json.loads(e.read() or b"{}")
+        except ValueError:
+            datos = {"error": f"error {e.code}"}
+        datos["_codigo"] = e.code
+    except (OSError, ValueError):
+        return None
+    if cuerpo is None:
+        _VIG_CACHE[ruta] = (time.monotonic(), datos)
+    else:
+        _VIG_CACHE.clear()
+    return datos
+
+
+def _temps_24h(historial, nombre):
+    res = []
+    for linea in historial or []:
+        for parte in linea.strip().split(";")[1:-1]:
+            k, _, v = parte.partition("=")
+            if k == nombre:
+                try:
+                    res.append(float(v))
+                except ValueError:
+                    pass
+    return res[-24 * 60:][::10]
+
+
+def _eventos_vig(lineas):
+    res = []
+    for linea in lineas or []:
+        try:
+            t = time.mktime(time.strptime(linea[:19], "%Y-%m-%d %H:%M:%S"))
+        except ValueError:
+            continue
+        texto = linea[20:].strip()
+        nivel = "error" if any(x in texto for x in ("APAGANDO", "corte", "error")) else \
+            "aviso" if any(x in texto for x in ("sin red", "aviso", "pausa", "Wi-Fi: apago", "reinicio")) else "info"
+        if texto.startswith("Wi-Fi: sin red (fallo") and not texto.endswith("(fallo 1)"):
+            continue    # un apunte por corte, no uno cada 2 minutos
+        res.append({"t": int(t), "nivel": nivel, "texto": texto})
+    return res
+
+
+def datos_panel():
+    discos = CACHE.get()
+    est = vig("/api/estado") or {}
+    rev = (vig("/api/revisiones", ttl=300) or {}).get("plan") or []
+    vnombre = {x.get("disco"): x.get("nombre") for x in est.get("discos", [])}
+    filas, diags = [], []
+    for d in discos:
+        f = {k: d.get(k) for k in ("nombre", "papel", "modelo", "conectado", "estado", "pct", "libre", "total",
+                                   "temperatura", "reasignados", "horas", "ciclos", "actividad", "dispositivo",
+                                   "serie", "tamano_disco", "visto")}
+        if d.get("papel") == "suelto" and vnombre.get(d.get("dispositivo")):
+            f["nombre"] = vnombre[d["dispositivo"]]
+        meta = panel.pruebas_de(d.get("serie"), d.get("modelo_real") or d.get("modelo") or "")
+        mapa = leer_mapa(meta["id"]) if meta else None
+        sub = panel.subidas(d.get("serie") or d.get("nombre"))
+        f["subidas"] = sub
+        f["diag"] = panel.diagnostico(d, sub, mapa, meta)
+        diags.append(f["diag"])
+        f["tira"] = panel.tira(mapa)
+        if mapa:
+            f["prueba"] = {"id": mapa["nombre"], "tipo": (meta or {}).get("tipo_nombre") or "Lectura",
+                           "estado": mapa["estado"], "pct": mapa["pct"], "fin": mapa["fin_estimado"],
+                           "veredicto": (meta or {}).get("veredicto"), "fecha": (meta or {}).get("inicio") or mapa["actualizado"]}
+        f["temps"] = _temps_24h(est.get("historial"), vnombre.get(d.get("dispositivo")) or d.get("nombre"))
+        filas.append(f)
+    eventos = sorted(panel.diario(30) + _eventos_vig(est.get("eventos")), key=lambda e: -e["t"])[:12]
+    nombre_serie = {f.get("serie"): f["nombre"] for f in filas if f.get("serie")}
+    for r in rev:
+        r["nombre"] = nombre_serie.get(r.get("serie")) or r.get("modelo")
+    return {"discos": filas, "frase": panel.frase(diags), "diario": eventos, "revisiones": rev,
+            "cpu": est.get("cpu"), "nivel": est.get("nivel"), "wifi": (est.get("wifi") or {}).get("red"),
+            "vigilante": bool(est), "hora": int(time.time())}
 
 
 # ---------- caché ----------
@@ -627,6 +788,13 @@ class H(BaseHTTPRequestHandler):
         if ruta == "/api/discos":
             discos = CACHE.get()
             return self._json({"discos": discos, "resumen": resumen(discos), "hora": int(time.time())})
+        if ruta == "/api/panel":
+            return self._json(datos_panel())
+        if ruta.startswith("/api/vig/") and ruta[8:] in ("/estado", "/pruebas", "/revisiones"):
+            r = vig("/api" + ruta[8:], ttl=3)
+            return self._json(r) if r is not None else self._json({"error": "La parte que vigila no responde."}, 503)
+        if ruta.startswith("/fuentes/") and ruta.endswith(".woff2") and "/" not in ruta[9:]:
+            return self._estatico(ruta[1:], "font/woff2")
         if ruta == "/api/mapas":
             return self._json({"mapas": lista_mapas()})
         if ruta == "/api/mapa":
@@ -634,7 +802,7 @@ class H(BaseHTTPRequestHandler):
             return self._json(m) if m else self._json({"error": "no existe"}, 404)
         if ruta == "/salud":
             return self._json({"ok": True})
-        paginas = {"/": "index.html", "/index.html": "index.html", "/mapa": "mapa.html", "/mapa.html": "mapa.html"}
+        paginas = {"/": "app.html", "/clasica": "index.html", "/mapa": "mapa.html", "/mapa.html": "mapa.html"}
         if ruta in paginas:
             try:
                 with open(os.path.join(STATIC, paginas[ruta]), "rb") as f:
@@ -649,8 +817,30 @@ class H(BaseHTTPRequestHandler):
             return
         self._json({"error": "no existe"}, 404)
 
+    def _estatico(self, rel, tipo):
+        try:
+            with open(os.path.join(STATIC, rel), "rb") as f:
+                cuerpo = f.read()
+        except OSError:
+            return self._json({"error": "no existe"}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Cache-Control", "max-age=86400")
+        self.send_header("Content-Length", str(len(cuerpo)))
+        self.end_headers()
+        self.wfile.write(cuerpo)
+
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path.startswith("/api/vig/"):
+            # Solo desde la propia página (fetch con esta cabecera); un formulario de otra web no puede ponerla.
+            if self.headers.get("X-Requested-With") != "servidor":
+                return self._json({"error": "sin permiso"}, 403)
+            n = int(self.headers.get("Content-Length", "0") or 0)
+            r = vig("/api" + u.path[8:], self.rfile.read(min(n, 10000)) or b"{}")
+            if r is None:
+                return self._json({"error": "La parte que vigila no responde."}, 503)
+            return self._json(r, r.pop("_codigo", 200))
         if u.path == "/api/olvidar":
             nombre = (parse_qs(u.query).get("nombre") or [""])[0]
             with LOCK_ESTADO:

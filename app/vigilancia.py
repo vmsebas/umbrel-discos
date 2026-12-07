@@ -43,6 +43,7 @@ POR_DEFECTO = {
     "saltar_modelos": ["WDS250G2B0A"],
     "simulacro": True,
     "kuma_url": "",
+    "wifi_vigia": True,
 }
 NIVELES = ["bien", "aviso", "corte", "apagar"]
 
@@ -357,6 +358,244 @@ class Vigilante:
 VIG = Vigilante()
 
 
+# ---------- vigilante del Wi-Fi (PLAN.md §11) ----------
+#
+# La Pi va por Wi-Fi y a veces se queda asociada sin pasar datos (6-12-2026: 12 h sin red).
+# Cada WIFI_CICLO comprueba si hay red desde el espacio de red del equipo y, si no la hay,
+# reconecta, apaga y enciende el Wi-Fi y, como último recurso, reinicia la Pi. No depende
+# del simulacro (que es solo para las temperaturas); se desactiva con «wifi_vigia»: false.
+
+WIFI_CICLO = int(os.environ.get("VIG_WIFI_CICLO", "120"))
+WIFI_DIR = os.environ.get("VIG_WIFI_DIR", "/wifi-vigia")
+WIFI_REGISTRO = os.path.join(WIFI_DIR, "registro.log")
+HOST = ["nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "--"]
+RED_HOST = ["nsenter", "-t", "1", "-n", "--"]
+REINICIO_TRAS = 10           # fallos seguidos (unos 20 min)
+UPTIME_MIN = 6 * 3600        # como mucho un reinicio cada 6 h
+
+
+def _correr(cmd, timeout=30):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
+
+
+def analisis_en_marcha(proc=None):
+    """True si hay un escaneo de disco en marcha (badblocks o un mapa.sh): no se reinicia."""
+    proc = proc or PROC
+    if PRUEBAS is not None and any(h.is_alive() for h in PRUEBAS.hilos.values()):
+        return True
+    for pid in os.listdir(proc):
+        if not pid.isdigit():
+            continue
+        if _leer(f"{proc}/{pid}/comm") == "badblocks":
+            return True
+        try:
+            with open(f"{proc}/{pid}/cmdline", "rb") as f:
+                cmd = f.read().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            continue
+        if "mapa.sh" in cmd:
+            return True
+    return False
+
+
+class WifiVigia:
+    def __init__(self, correr=_correr, uptime=None, en_marcha=analisis_en_marcha):
+        self.correr = correr
+        self.uptime = uptime or (lambda: float((_leer(f"{PROC}/uptime") or "0").split()[0]))
+        self.en_marcha = en_marcha
+        self.fallos = 0
+        self.estado = {"red": None, "fallos": 0, "hora": 0, "pasivo": False}
+
+    def apuntar(self, texto):
+        evento("Wi-Fi: " + texto)
+        try:
+            os.makedirs(WIFI_DIR, exist_ok=True)
+            with open(WIFI_REGISTRO, "a") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {texto}\n")
+        except OSError:
+            pass
+
+    def hay_red(self):
+        _, rutas = self.correr(RED_HOST + ["ip", "route"])
+        gw = next((l.split()[2] for l in rutas.splitlines() if l.startswith("default") and len(l.split()) > 2), None)
+        for h in [x for x in (gw, "1.1.1.1", "8.8.8.8") if x]:
+            if self.correr(RED_HOST + ["ping", "-c", "1", "-W", "3", h], timeout=10)[0] == 0:
+                return True
+        return False
+
+    def ahorro_energia_off(self):
+        """Quita el ahorro de energía del Wi-Fi (causa típica de cortes en la Pi)."""
+        _, out = self.correr(HOST + ["nmcli", "-t", "-f", "NAME,DEVICE", "connection", "show", "--active"])
+        for linea in out.splitlines():
+            nombre, _, dev = linea.rpartition(":")
+            if dev == "wlan0" and nombre:
+                nombre = nombre.replace("\\:", ":")
+                ok = self.correr(HOST + ["nmcli", "connection", "modify", nombre, "802-11-wireless.powersave", "2"])[0] == 0
+                self.apuntar("ahorro de energía del Wi-Fi quitado" if ok else "no se pudo quitar el ahorro de energía")
+                return
+
+    def ronda(self, activo=True):
+        # Mientras siga el vigilante antiguo del host (temporizador en /etc), este solo mira.
+        pasivo = self.correr(HOST + ["systemctl", "is-active", "-q", "wifi-vigia.timer"])[0] == 0
+        red = self.hay_red()
+        if red:
+            if self.fallos:
+                self.apuntar(f"red recuperada tras {self.fallos} fallos")
+            self.fallos = 0
+        else:
+            self.fallos += 1
+            self.apuntar(f"sin red (fallo {self.fallos})" + (" — solo miro: sigue el vigilante antiguo" if pasivo else ""))
+            if activo and not pasivo:
+                self.actuar()
+        self.estado = {"red": red, "fallos": self.fallos, "hora": int(time.time()), "pasivo": pasivo, "activo": activo}
+
+    def actuar(self):
+        f = self.fallos
+        if f == 2:
+            self.apuntar("reconecto wlan0")
+            self.correr(HOST + ["nmcli", "device", "reconnect", "wlan0"], timeout=60)
+        elif f >= 4 and (f - 4) % 3 == 0:
+            self.apuntar("apago y enciendo el Wi-Fi")
+            self.correr(HOST + ["nmcli", "radio", "wifi", "off"])
+            time.sleep(5)
+            self.correr(HOST + ["nmcli", "radio", "wifi", "on"])
+        if f >= REINICIO_TRAS:
+            if self.uptime() < UPTIME_MIN:
+                if f == REINICIO_TRAS:
+                    self.apuntar("no reinicio: la Pi lleva menos de 6 h encendida")
+            elif self.en_marcha():
+                if f == REINICIO_TRAS:
+                    self.apuntar("no reinicio: hay un análisis de disco en marcha")
+            else:
+                self.apuntar("reinicio la Pi")
+                subprocess.run(["sync"], timeout=60)
+                self.correr(HOST + ["systemctl", "reboot"], timeout=60)
+
+    def bucle(self):
+        time.sleep(int(os.environ.get("VIG_ESPERA_INICIAL", "30")))
+        try:
+            self.ahorro_energia_off()
+        except Exception as e:  # noqa: BLE001
+            evento(f"Wi-Fi: error al quitar el ahorro de energía: {e}")
+        while True:
+            try:
+                self.ronda(leer_config().get("wifi_vigia", True))
+            except Exception as e:  # noqa: BLE001
+                evento(f"Wi-Fi: error en la ronda: {e}")
+            time.sleep(WIFI_CICLO)
+
+
+WIFI = WifiVigia()
+
+
+# ---------- pruebas de discos y revisiones SMART (PLAN.md §12) ----------
+
+import pruebas as _pruebas  # noqa: E402
+
+TOKEN = os.environ.get("VIG_TOKEN", "")
+REVISIONES = os.path.join(DATA, "revisiones.json")
+DIAS_REVISION = 30
+HORAS_NOCHE = range(2, 6)    # el SMART largo empieza de madrugada
+
+
+def _sistema():
+    return disco_sistema(montajes_host())
+
+
+PRUEBAS = None
+
+
+def pruebas():
+    global PRUEBAS
+    if PRUEBAS is None:
+        PRUEBAS = _pruebas.Pruebas(disco_sistema=_sistema, evento=evento)
+    return PRUEBAS
+
+
+class Revisiones:
+    """Autotest SMART largo de cada disco una vez al mes, de madrugada y de uno en uno.
+
+    Nunca el disco del sistema ni un disco en prueba. El autotest lo hace el propio disco por
+    dentro (no se transfieren datos), pero se lanza con `smartctl -t long`, que por eso vive aquí
+    y no en la pieza web, que solo lee.
+    """
+
+    def __init__(self, equipo=None, ahora=time.time, hora=lambda: time.localtime().tm_hour):
+        self.eq = equipo or _pruebas.Equipo()
+        self.ahora, self.hora = ahora, hora
+
+    def leer(self):
+        try:
+            with open(REVISIONES) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def guardar(self, r):
+        tmp = REVISIONES + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(r, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, REVISIONES)
+
+    def candidatos(self):
+        sistema = _sistema()
+        res = []
+        for d in self.eq.discos():
+            if d == sistema:
+                continue
+            info = self.eq.info(d)
+            if not info["serie"] or any(m in info["modelo"] for m in leer_config()["saltar_modelos"]):
+                continue
+            res.append((d, info))
+        return res
+
+    def plan(self):
+        """[{disco, serie, ultima, proxima}] para enseñar «Próximas revisiones»."""
+        r = self.leer()
+        res = []
+        for d, info in self.candidatos():
+            ultima = (r.get(info["serie"]) or {}).get("hecha")
+            res.append({"disco": d, "modelo": info["modelo"], "serie": info["serie"], "ultima": ultima,
+                        "proxima": (ultima + DIAS_REVISION * 86400) if ultima else None})
+        return sorted(res, key=lambda x: x["proxima"] or 0)
+
+    def ronda(self):
+        if self.hora() not in HORAS_NOCHE:
+            return None
+        r = self.leer()
+        hoy = time.strftime("%Y-%m-%d", time.localtime(self.ahora()))
+        if r.get("_ultimo_dia") == hoy:
+            return None     # una al día como mucho
+        for x in self.plan():
+            if x["proxima"] and x["proxima"] > self.ahora():
+                continue
+            if pruebas().en_prueba(x["serie"]) or self.eq.ocupado_fuera(x["disco"], x["serie"]):
+                continue
+            ok = subprocess.run(["smartctl", "-t", "long", f"{DEV}/{x['disco']}"], capture_output=True,
+                                timeout=30).returncode & 0x7 == 0
+            r[x["serie"]] = {"hecha": int(self.ahora()), "ok": ok, "modelo": x["modelo"]}
+            r["_ultimo_dia"] = hoy
+            self.guardar(r)
+            evento(f"SMART largo {'empezado' if ok else 'no se pudo empezar'} en {x['modelo']} ({x['serie']})")
+            return x["serie"]
+        return None
+
+    def bucle(self):
+        while True:
+            try:
+                self.ronda()
+            except Exception as e:  # noqa: BLE001
+                evento(f"error en revisiones: {e}")
+            time.sleep(1800)
+
+
+REV = Revisiones()
+
+
 # ---------- web ----------
 
 def widget():
@@ -407,7 +646,13 @@ class Web(BaseHTTPRequestHandler):
             e["config"] = c
             e["eventos"] = ultimas(EVENTOS, 30)
             e["historial"] = ultimas(REGISTRO, 24 * 60)
+            e["wifi"] = dict(WIFI.estado)
+            e["wifi"]["registro"] = ultimas(WIFI_REGISTRO, 15)
             return self._json(e)
+        if ruta == "/api/pruebas":
+            return self._json({"discos": pruebas().lista(), "pruebas": pruebas().todas()})
+        if ruta == "/api/revisiones":
+            return self._json({"plan": REV.plan()})
         if ruta in ("/", "/index.html"):
             with open(os.path.join(STATIC, "index.html"), "rb") as f:
                 b = f.read()
@@ -420,17 +665,31 @@ class Web(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        if urllib.parse.urlparse(self.path).path != "/api/config":
-            return self.send_error(404)
+        ruta = urllib.parse.urlparse(self.path).path
+        if TOKEN and self.headers.get("X-Token") != TOKEN:
+            return self._json({"error": "sin permiso"}, 403)
         try:
             n = int(self.headers.get("Content-Length", "0"))
             nuevo = json.loads(self.rfile.read(min(n, 10000)) or b"{}")
         except ValueError:
             return self._json({"error": "datos no válidos"}, 400)
+        if ruta == "/api/pruebas/empezar":
+            r = pruebas().empezar(str(nuevo.get("serie", "")), str(nuevo.get("tipo", "")), str(nuevo.get("confirmacion", "")))
+            return self._json(r, 400 if "error" in r else 200)
+        m = re.match(r"^/api/pruebas/([A-Za-z0-9._-]+)/(pausar|parar|reanudar)$", ruta)
+        if m:
+            pid, orden = m.groups()
+            r = pruebas().reanudar(pid, str(nuevo.get("confirmacion", ""))) if orden == "reanudar" else getattr(pruebas(), orden)(pid)
+            return self._json(r, 400 if "error" in r else 200)
+        if ruta != "/api/config":
+            return self.send_error(404)
         c = leer_config()
         if "simulacro" in nuevo:
             c["simulacro"] = bool(nuevo["simulacro"])
             evento("Simulacro " + ("activado" if c["simulacro"] else "desactivado: la vigilancia ya puede cortar y apagar"))
+        if "wifi_vigia" in nuevo:
+            c["wifi_vigia"] = bool(nuevo["wifi_vigia"])
+            evento("Vigilante del Wi-Fi " + ("activado" if c["wifi_vigia"] else "desactivado (solo mira)"))
         if "kuma_url" in nuevo:
             u = str(nuevo["kuma_url"]).strip()
             if u and not re.match(r"^https?://[^\s]+/api/push/[^\s]+$", u):
@@ -454,6 +713,9 @@ def main():
         guardar_config(dict(POR_DEFECTO))
         evento("Vigilancia instalada (en simulacro)")
     threading.Thread(target=VIG.bucle, daemon=True).start()
+    threading.Thread(target=WIFI.bucle, daemon=True).start()
+    pruebas()
+    threading.Thread(target=REV.bucle, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Web).serve_forever()
 
 

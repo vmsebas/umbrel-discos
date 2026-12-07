@@ -134,13 +134,13 @@ function pintar(m) {
     <div class="barra">${barra}</div>
     <div class="datos">
       <div class="dato"><b>${fin}</b><span>${m.estado === 'terminado' ? 'Estado' : 'Fin estimado'}</span></div>
-      <div class="dato"><b>${m.velocidad ? fmt(m.velocidad.media) + ' MB/s' : '—'}</b><span>Velocidad media${m.velocidad ? ` (${fmt(m.velocidad.min)}–${fmt(m.velocidad.max)})` : ''}</span></div>
+      <div class="dato"><b>${m.velocidad ? fmt(m.estado === 'terminado' ? m.velocidad.media : m.velocidad.ahora) + ' MB/s' : '—'}</b><span>${m.estado === 'terminado' ? 'Velocidad media' : 'Velocidad ahora'}${m.velocidad ? ` (media ${fmt(m.velocidad.media)}; ${fmt(m.velocidad.min)}–${fmt(m.velocidad.max)})` : ''}</span></div>
       <div class="dato"><b>${m.temperatura ? m.temperatura.ahora + ' °C' : '—'}</b><span>Temperatura${m.temperatura ? ` (máx. ${m.temperatura.max} °C)` : ''}</span></div>
       <div class="dato"><b>${reas ? reas.ahora.toLocaleString('es-ES') : '—'}</b><span>Reasignados${reas ? (subidos > 0 ? ` (+${subidos} en el mapa)` : ' (sin cambios)') : ''}</span></div>
       <div class="dato"><b>${m.errores}</b><span>Errores de lectura</span></div>
       <div class="dato"><b>${m.pendientes}</b><span>Sectores pendientes</span></div>
       <div class="dato"><b>${m.tramos_leidos} / ${m.tramos_total}</b><span>Tramos leídos</span></div>
-      <div class="dato"><b>${m.seg_tramo ? dur(m.seg_tramo) : '—'}</b><span>Por tramo</span></div>
+      <div class="dato"><b>${m.seg_tramo ? dur(m.seg_tramo) : '—'}</b><span>Por tramo, ahora</span></div>
     </div>
   </div>
   <div class="tarjeta">
