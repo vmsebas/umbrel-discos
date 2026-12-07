@@ -1,0 +1,54 @@
+manifestVersion: 1
+id: vmsebas-servidor
+category: files
+name: Servidor
+version: "1.0.0"
+tagline: Discos, pruebas y vigilancia del Umbrel en una sola app
+icon: https://raw.githubusercontent.com/vmsebas/umbrel-discos/main/vmsebas-servidor/icon.svg
+description: >-
+  Junta las antiguas Discos y Vigilancia. De un vistazo: espacio, temperatura, sectores
+  reasignados y un diagnóstico en palabras de cada disco, con un diario de lo que ha pasado
+  y las próximas revisiones SMART.
+
+
+  Pruebas de lectura (no borran nada) y de escritura (borran todo) con un botón, con mapa
+  de cuadraditos de colores. La escritura solo se puede en discos sin montar, nunca en el
+  del sistema, y hay que escribir el número de serie del disco para confirmar.
+
+
+  Vigila la temperatura de la Raspberry y de los discos (aviso, corte y apagado ordenado),
+  el Wi-Fi (reconecta y, como último recurso, reinicia) y hace un SMART largo al mes por
+  disco, de madrugada.
+developer: Vitor
+website: https://github.com/vmsebas/umbrel-discos
+submitter: vmsebas
+submission: https://github.com/vmsebas/umbrel-discos
+repo: https://github.com/vmsebas/umbrel-discos
+support: https://github.com/vmsebas/umbrel-discos/issues
+port: 4876
+gallery: []
+releaseNotes: >-
+  Primera versión: Discos y Vigilancia en una sola app, con pruebas de disco con botón.
+dependencies: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+widgets:
+  - id: "discos"
+    type: "three-stats"
+    refresh: "30s"
+    endpoint: "web:3000/widgets/discos"
+    link: ""
+    example:
+      type: "three-stats"
+      link: ""
+      items:
+        - icon: "system-widget-storage"
+          subtext: "SSD sistema"
+          text: "189 GB"
+        - icon: "database"
+          subtext: "Almacen"
+          text: "1,5 TB"
+        - icon: "database"
+          subtext: "Copias"
+          text: "1,8 TB"

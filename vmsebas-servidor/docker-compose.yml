@@ -1,0 +1,51 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: vmsebas-servidor_web_1
+      APP_PORT: 3000
+
+  # La página: igual de acotada que la antigua app Discos. Solo lee discos y mapas.
+  # Lo que cambia algo (empezar o parar una prueba, ajustes) se lo pide al vigilante.
+  web:
+    image: ghcr.io/vmsebas/umbrel-discos:PENDIENTE
+    user: "0:0"
+    init: true
+    restart: on-failure
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_RAWIO
+      - DAC_OVERRIDE
+    device_cgroup_rules:
+      - "b 8:* r"
+    security_opt:
+      - "no-new-privileges:true"
+    environment:
+      DISCOS_VIGILANTE: http://vmsebas-servidor_vigilante_1:3001
+      DISCOS_TOKEN: ${APP_SEED}
+    volumes:
+      - ${APP_DATA_DIR}/data/web:/data
+      - ${UMBREL_ROOT}/external:/mnt/external:ro,rslave
+      - /dev:/host-dev:ro
+      - /home/umbrel/mapas:/mapas:ro
+
+  # El vigilante: sin página. Permisos totales A PROPÓSITO (PLAN.md §9 y §12): temperaturas
+  # con corte y apagado, Wi-Fi, pruebas de disco y SMART largo mensual. Solo acepta órdenes
+  # con la clave de la app (APP_SEED), que únicamente conoce la pieza web.
+  vigilante:
+    image: ghcr.io/vmsebas/umbrel-discos:PENDIENTE
+    command: ["python3", "/app/vigilancia.py"]
+    privileged: true
+    pid: host
+    init: true
+    restart: unless-stopped
+    environment:
+      VIG_PORT: "3001"
+      VIG_TOKEN: ${APP_SEED}
+    volumes:
+      - ${APP_DATA_DIR}/data/vigilancia:/data
+      - /home/umbrel/wifi-vigia:/wifi-vigia
+      - /home/umbrel/mapas:/mapas

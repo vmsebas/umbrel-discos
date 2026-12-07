@@ -204,6 +204,7 @@ class Pruebas:
             item = {"disco": d, **info}
             nombres = {d, *self.eq.particiones(d)}
             item["montado"] = bool(nombres & montados)
+            item["sistema"] = d == sistema
             if d == sistema:
                 item.update(lectura=False, escritura=False, motivo="Disco del sistema: un fallo en él apaga Umbrel.")
             elif self.en_prueba(info["serie"]) or self.eq.ocupado_fuera(d, info["serie"]):

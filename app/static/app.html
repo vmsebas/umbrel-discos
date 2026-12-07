@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Servidor</title>
+<style>
+@font-face{font-family:"Plex";src:url(fuentes/IBMPlexSans.woff2) format("woff2");font-weight:400 600}
+@font-face{font-family:"Plex Cond";src:url(fuentes/IBMPlexSansCondensed-500.woff2) format("woff2");font-weight:500}
+@font-face{font-family:"Plex Cond";src:url(fuentes/IBMPlexSansCondensed-600.woff2) format("woff2");font-weight:600}
+:root{color-scheme:dark;--fondo:#23282E;--fila:#2B3138;--hondo:#1B1F24;--linea:#3A424A;--texto:#E6EAEE;--suave:#97A3AE;
+  --ok:#4CC38A;--ojo:#F0B43C;--mal:#F06A5D;--act:#6EA2FF;--nada:#3A424A}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--texto);font:14px/1.45 Plex,system-ui,sans-serif;min-height:100vh}
+h1,h2,nav,.n,.t,.btn,.c{font-family:"Plex Cond",Plex,sans-serif}
+a{color:inherit}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+
+nav{position:sticky;top:0;z-index:3;display:flex;gap:22px;align-items:flex-end;padding:14px 28px 0;background:var(--fondo);border-bottom:1px solid var(--linea);font-weight:500;font-size:15px;overflow-x:auto}
+nav a{color:var(--suave);padding-bottom:11px;text-decoration:none;white-space:nowrap;border-bottom:2px solid transparent}
+nav a.on{color:var(--texto);border-bottom-color:var(--act)}
+nav .r{margin-left:auto;color:var(--suave);padding-bottom:11px;white-space:nowrap;font-family:Plex;font-size:13px}
+main{padding:26px 28px 48px;max-width:1180px;margin:0 auto}
+.pant{display:none}.pant.on{display:block}
+.cab-p{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:22px}
+h1{font-weight:600;font-size:26px;line-height:1.2;margin:0}
+h2{font-weight:600;font-size:17px;margin:0 0 8px}
+.suave{color:var(--suave)}.peq{font-size:12.5px}
+.ok{color:var(--ok)}.ojo{color:var(--ojo)}.mal{color:var(--mal)}
+
+/* tabla de discos */
+.tabla{width:100%}
+.fila,.cab{display:grid;grid-template-columns:22px minmax(130px,1.1fr) minmax(110px,.9fr) 130px 104px minmax(120px,1.1fr) minmax(200px,1.5fr);gap:18px;align-items:center}
+.cab{font:500 12px "Plex Cond";color:var(--suave);padding:0 16px 8px}
+.fila{padding:14px 16px;border-top:1px solid var(--linea);cursor:pointer}
+.fila:hover{background:var(--fila)}
+.led{width:10px;height:10px;border-radius:50%;background:var(--nada)}
+.led.sano{background:var(--ok)}.led.desgaste{background:var(--ojo)}.led.danado{background:var(--mal)}.led.act{background:var(--act);animation:latir 1.2s infinite}
+@keyframes latir{50%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.led.act,.celda.ahora{animation:none}}
+.n{font-weight:600;font-size:16px}
+.barra{height:6px;background:var(--hondo);border-radius:3px;overflow:hidden}.barra i{display:block;height:100%;background:#7E9CC8}
+.t{font-weight:600;font-size:15px}
+svg.linea{width:100%;height:24px;display:block}
+.tira{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:1px;height:18px}
+.tira i{background:var(--ok);opacity:.85}.tira i.nada{background:var(--nada);opacity:1}.tira i.lento{background:var(--ojo);opacity:.7}.tira i.aviso{background:var(--ojo)}.tira i.error{background:var(--mal)}.tira i.ahora{background:var(--act)}
+.diag{font-size:13.5px;line-height:1.4}.diag b{font-weight:600}
+.diag.sano{color:var(--ok)}.diag.desgaste{color:var(--ojo)}.diag.danado{color:var(--mal)}.diag.sin_datos,.diag.desconectado{color:var(--suave)}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:30px}
+.ev{display:grid;grid-template-columns:92px 12px 1fr;gap:8px;padding:9px 0;border-top:1px solid var(--linea);font-size:13.5px}
+.ev .p{width:8px;height:8px;border-radius:50%;margin-top:6px;background:var(--ok)}.ev .p.aviso{background:var(--ojo)}.ev .p.error{background:var(--mal)}
+.rev{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:13.5px;margin-top:10px}
+
+/* botones y bloques */
+.btn{display:inline-block;font-weight:500;font-size:14px;padding:9px 16px;border:1px solid var(--linea);border-radius:4px;background:none;cursor:pointer;text-decoration:none}
+.btn:hover{border-color:var(--suave)}
+.btn.prim{background:var(--act);border-color:var(--act);color:#0F1A2E}
+.btn.peligro{border-color:rgba(240,106,93,.6);color:var(--mal)}
+.btn[disabled]{opacity:.35;cursor:not-allowed}
+.acc{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.caja{border-top:1px solid var(--linea);padding:16px 0}
+.motivo{font-size:12.5px;color:var(--suave);margin-top:8px}
+.aviso-rojo{border-left:3px solid var(--mal);padding:10px 14px;background:rgba(240,106,93,.08);font-size:14px;line-height:1.5}
+input[type=text]{width:100%;max-width:360px;margin-top:8px;background:var(--hondo);border:1px solid var(--linea);color:inherit;border-radius:4px;padding:9px 10px;font:15px Plex;letter-spacing:.02em}
+.op{display:block;width:100%;text-align:left;border:1px solid var(--linea);border-radius:4px;padding:12px 14px;margin-top:8px;background:none;cursor:pointer}
+.op.sel{border-color:var(--act);background:rgba(110,162,255,.08)}
+.op b{font:600 15px "Plex Cond"}.op span{display:block;font-size:13px;color:var(--suave);margin-top:3px}
+.pasos{margin:12px 0 0;padding-left:20px;font-size:13.5px;color:var(--suave)}
+.pasos li{padding:2px 0}
+
+/* mapa */
+.grande{font:600 44px "Plex Cond";letter-spacing:-.5px;line-height:1;margin-top:10px}
+.grande small{font:400 15px Plex;color:var(--suave);margin-left:8px;letter-spacing:0}
+.datos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px 24px;margin:18px 0}
+.dato b{display:block;font:600 17px "Plex Cond"}.dato span{font-size:12px;color:var(--suave)}
+.ley{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;margin:6px 0 10px}.ley i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.rej{display:grid;grid-template-columns:repeat(auto-fill,minmax(12px,1fr));gap:3px}
+.celda{aspect-ratio:1;border-radius:2px;background:var(--nada);cursor:pointer;border:0;padding:0}
+.celda.bien{background:var(--ok)}.celda.lento{background:#C9A34A}.celda.aviso{background:var(--ojo)}.celda.error{background:var(--mal)}.celda.ahora{background:var(--act);animation:latir 1.2s infinite}
+.celda.sel{outline:2px solid #fff;outline-offset:1px}
+#detalle{font-size:13.5px;margin-top:12px;min-height:40px;color:var(--suave)}#detalle b{color:var(--texto)}
+.zona{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--linea);font-size:13.5px;cursor:pointer}
+.lista-mapas{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.lista-mapas a{font-size:13px;padding:6px 12px;border:1px solid var(--linea);border-radius:999px;text-decoration:none;color:var(--suave)}
+.lista-mapas a.on{color:var(--texto);border-color:var(--act)}
+
+/* vigilancia */
+.temp{display:flex;justify-content:space-between;padding:9px 0;border-top:1px solid var(--linea);font-size:14px}
+pre{font:12px/1.5 Plex;color:var(--suave);white-space:pre-wrap;margin:10px 0 0;max-height:260px;overflow:auto}
+.chip{align-self:flex-start;white-space:nowrap;font:600 12px "Plex Cond";padding:3px 9px;border-radius:999px;background:rgba(76,195,138,.15);color:var(--ok)}.chip.mal{background:rgba(240,106,93,.15);color:var(--mal)}.chip.act{background:rgba(110,162,255,.15);color:var(--act)}.chip.ojo{background:rgba(240,180,60,.15);color:var(--ojo)}
+
+@media (max-width:900px){
+  .cab{display:none}
+  .fila{grid-template-columns:14px 1fr 1fr;gap:8px 12px}
+  .fila>.col-temp,.fila>.col-reas{display:none}
+  .fila>.col-esp{grid-column:3}
+  .fila>.col-prueba,.fila>.col-diag{grid-column:2/4}
+  .dos{grid-template-columns:1fr}
+  nav{padding:12px 16px 0;gap:16px}nav .r{display:none}
+  main{padding:20px 16px 40px}
+}
+</style>
+</head>
+<body>
+<nav>
+  <a href="#discos" data-p="discos">Discos</a>
+  <a href="#pruebas" data-p="pruebas">Pruebas</a>
+  <a href="#mapas" data-p="mapas">Mapas</a>
+  <a href="#vigilancia" data-p="vigilancia">Vigilancia</a>
+  <span class="r" id="cabecera"></span>
+</nav>
+<main>
+  <section class="pant" id="p-discos"><p class="suave">Cargando…</p></section>
+  <section class="pant" id="p-pruebas"></section>
+  <section class="pant" id="p-mapas"></section>
+  <section class="pant" id="p-vigilancia"></section>
+</main>
+<script>
+'use strict'
+const $ = s => document.querySelector(s)
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
+const fmt = (x, d = 0) => (x ?? 0).toLocaleString('es-ES', {minimumFractionDigits: d, maximumFractionDigits: d})
+function tam(b) {
+  if (b == null) return '—'
+  for (const [u, f] of [['TB', 1e12], ['GB', 1e9], ['MB', 1e6]]) if (b >= f) { const v = b / f; return fmt(v, v >= 100 ? 0 : 1) + ' ' + u }
+  return b + ' B'
+}
+const gib = g => tam(g * 1073741824)
+const cuando = t => {
+  const d = new Date(t * 1000), hoy = new Date(), ayer = new Date(Date.now() - 864e5)
+  const h = d.toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'})
+  if (d.toDateString() === hoy.toDateString()) return 'hoy ' + h
+  if (d.toDateString() === ayer.toDateString()) return 'ayer ' + h
+  return d.toLocaleDateString('es-ES', {day: 'numeric', month: 'short'})
+}
+const fin = t => {
+  const d = new Date(t * 1000), h = d.toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'})
+  return d.toDateString() === new Date().toDateString() ? 'hoy ' + h : d.toLocaleDateString('es-ES', {weekday: 'short'}) + ' ' + h
+}
+const dur = s => { const m = Math.round(s / 60), h = Math.floor(m / 60); return h >= 48 ? fmt(h / 24, 1) + ' días' : h ? `${h} h ${m % 60} min` : `${m} min` }
+async function api(ruta, cuerpo) {
+  const r = await fetch(ruta, cuerpo === undefined ? {cache: 'no-store'} :
+    {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Requested-With': 'servidor'}, body: JSON.stringify(cuerpo)})
+  let j = {}
+  try { j = await r.json() } catch (e) {}
+  if (!r.ok && !j.error) j.error = 'Algo ha fallado (' + r.status + ').'
+  return j
+}
+function linea(v) {
+  if (!v || v.length < 2) return ''
+  const mn = Math.min(...v) - 2, mx = Math.max(...v) + 2
+  const pts = v.map((x, i) => `${(i / (v.length - 1) * 100).toFixed(1)},${(20 - (x - mn) / (mx - mn) * 18).toFixed(1)}`).join(' ')
+  return `<svg class="linea" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="#97A3AE" stroke-width="1.2" vector-effect="non-scaling-stroke" points="${pts}"/></svg>`
+}
+
+const grados = t => t == null ? '—' : (Math.round(t * 10) / 10).toLocaleString('es-ES') + ' °C'
+
+// ---------- Discos ----------
+let panel = null
+async function pintarDiscos() {
+  const p = panel = await api('api/panel')
+  const filas = p.discos.map(d => {
+    const enPrueba = d.prueba && d.prueba.estado === 'en marcha'
+    const led = enPrueba ? 'act' : d.diag.nivel
+    const sub = d.papel === 'sistema' ? 'donde vive Umbrel' : d.papel === 'suelto' ? 'sin montar' : ''
+    const esp = !d.conectado ? `<span class="suave">desconectado</span>` : d.total
+      ? `<div class="barra"><i style="width:${d.pct}%"></i></div><div class="peq suave" style="margin-top:4px">${tam(d.libre)} libres</div>`
+      : `<span class="suave">${d.tamano_disco ? tam(d.tamano_disco) + ' en total' : '—'}</span>`
+    const temp = d.temperatura != null ? `<span class="t">${d.temperatura} °C</span>${linea(d.temps)}` :
+      `<span class="suave peq">${d.papel === 'sistema' ? 'sin SMART (protegido)' : '—'}</span>`
+    const sube = (d.subidas || {}).reasignados
+    const reas = d.reasignados != null ? `<span class="t">${fmt(d.reasignados)}</span>${sube > 0 ? ` <span class="ojo peq">+${fmt(sube)}</span>` : ''}` : '<span class="suave">—</span>'
+    let prueba = `<span class="suave peq">${d.papel === 'sistema' ? 'no se prueba' : 'sin probar'}</span>`
+    if (d.prueba) {
+      const pr = d.prueba
+      const txt = pr.estado === 'en marcha' ? `${pr.tipo.toLowerCase()}, ${fmt(pr.pct)} %${pr.fin ? ', acaba ' + fin(pr.fin) : ''}` :
+        `${cuando(pr.fecha)}${pr.veredicto ? ', ' + pr.veredicto : pr.estado === 'terminado' ? ', terminada' : ', ' + pr.estado}`
+      prueba = `<div class="tira">${d.tira.map(c => `<i class="${c}"></i>`).join('')}</div><div class="peq suave" style="margin-top:4px">${esc(txt)}</div>`
+    }
+    const destino = d.prueba ? '#mapas/' + encodeURIComponent(d.prueba.id) : d.papel === 'sistema' ? '' : '#pruebas'
+    return `<div class="fila" ${destino ? `data-ir="${destino}" tabindex="0"` : ''}>
+      <span class="led ${led}"></span>
+      <div><div class="n">${esc(d.nombre)}</div><div class="peq suave">${esc([d.modelo !== d.nombre && d.modelo, sub].filter(Boolean).join(', '))}</div></div>
+      <div class="col-esp">${esp}</div><div class="col-temp">${temp}</div><div class="col-reas">${reas}</div>
+      <div class="col-prueba">${prueba}</div>
+      <div class="col-diag diag ${d.diag.nivel}"><b>${esc(d.diag.titulo)}</b> ${esc(d.diag.texto)}
+        ${!d.conectado ? `<div><button class="btn" style="margin-top:8px" data-olvidar="${esc(d.nombre)}">Olvidar este disco</button></div>` : ''}</div>
+    </div>`
+  }).join('')
+  const rev = (p.revisiones || []).map(r => `<span class="suave">${esc(r.nombre)}</span><span>SMART largo ${r.proxima && r.proxima * 1000 > Date.now() ? 'el ' + new Date(r.proxima * 1000).toLocaleDateString('es-ES', {day: 'numeric', month: 'short'}) : 'esta madrugada'}${r.ultima ? '' : ' (el primero)'}</span>`).join('')
+  $('#p-discos').innerHTML = `
+    <div class="cab-p"><h1>${esc(p.frase)}</h1><span class="suave" id="hace"></span></div>
+    <div class="tabla"><div class="cab"><span></span><span>Disco</span><span>Espacio</span><span>Temperatura, 24 h</span><span>Reasignados</span><span>Última prueba</span><span>Diagnóstico</span></div>${filas}</div>
+    <div class="dos">
+      <div><h2>Diario</h2>${(p.diario || []).map(e => `<div class="ev"><span class="suave">${cuando(e.t)}</span><span class="p ${e.nivel}"></span><span>${esc(e.texto)}</span></div>`).join('') || '<p class="suave">Nada todavía.</p>'}</div>
+      <div><h2>Próximas revisiones</h2>${rev ? `<div class="rev">${rev}</div>` : `<p class="suave">${p.vigilante ? 'Ningún disco para revisar.' : 'La parte que vigila no responde.'}</p>`}
+        <p class="suave peq" style="margin-top:14px">Cada disco hace un autotest SMART largo al mes, de madrugada y de uno en uno. El del sistema, nunca.</p>
+        <div class="acc"><a class="btn" href="#pruebas">Probar un disco</a><a class="btn" href="#mapas">Ver mapas</a></div></div>
+    </div>`
+  document.querySelectorAll('[data-ir]').forEach(el => el.addEventListener('click', e => { if (!e.target.closest('button')) location.hash = el.dataset.ir }))
+  document.querySelectorAll('[data-olvidar]').forEach(b => b.addEventListener('click', async () => {
+    await fetch('api/olvidar?nombre=' + encodeURIComponent(b.dataset.olvidar), {method: 'POST'}); pintarDiscos()
+  }))
+  hace()
+}
+function hace() { if (panel && $('#hace')) $('#hace').textContent = 'actualizado hace ' + Math.max(0, Math.round(Date.now() / 1000 - panel.hora)) + ' s' }
+
+// ---------- Pruebas ----------
+let flujo = null   // {serie, paso: 'tipo'|'confirmar', tipo}
+const TIPOS = {
+  lectura: {n: 'Lectura', borra: false, d: 'Lee el disco entero, tramo a tramo: velocidad y errores.', vel: 160e6},
+  escritura: {n: 'Escritura rápida', borra: true, d: 'Escribe el disco entero con un patrón y lo vuelve a leer para comprobarlo. Recomendada para discos nuevos o de segunda mano.', vel: 75e6},
+  escritura_completa: {n: 'Escritura completa', borra: true, d: 'Igual, con 4 patrones distintos. Para un disco sospechoso.', vel: 19e6},
+}
+async function pintarPruebas() {
+  const r = await api('api/vig/pruebas')
+  if (r.error) { $('#p-pruebas').innerHTML = `<p class="mal">${esc(r.error)}</p>`; return }
+  if (!panel) try { panel = await api('api/panel') } catch (e) {}
+  const nombres = {}
+  ;(panel?.discos || []).forEach(d => { if (d.serie) nombres[d.serie] = d.nombre })
+  const enMarcha = {}
+  r.pruebas.filter(p => ['en marcha', 'pausada'].includes(p.estado)).forEach(p => { enMarcha[p.serie] = p })
+  const disco = r.discos.find(d => flujo && d.serie === flujo.serie)
+  let izq = r.discos.map(d => {
+    const nom = d.sistema ? 'SSD sistema' : nombres[d.serie] || d.modelo || d.disco
+    const p = enMarcha[d.serie]
+    const est = p ? `<span class="chip act">${esc(p.tipo_nombre)}, ${p.estado}</span>` : d.montado ? '<span class="peq suave">montado</span>' : '<span class="peq suave">sin montar</span>'
+    const botones = p ? `<a class="btn prim" href="#mapas/${encodeURIComponent(p.id)}">Ver la prueba</a>` :
+      `<button class="btn" data-empezar="${esc(d.serie)}" data-tipo="lectura" ${d.lectura ? '' : 'disabled'}>Prueba de lectura</button>
+       <button class="btn peligro" data-empezar="${esc(d.serie)}" data-tipo="escritura" ${d.escritura ? '' : 'disabled'}>Prueba de escritura</button>`
+    return `<div class="caja"><div style="display:flex;justify-content:space-between;gap:12px"><div><div class="n">${esc(nom)}</div>
+      <div class="peq suave">${nom !== d.modelo ? esc(d.modelo) + ', ' : ''}${tam(d.bytes)}${d.serie ? ', serie ' + esc(d.serie) : ''}</div></div>${est}</div>
+      ${d.lectura || d.escritura || p ? `<div class="acc">${botones}</div>` : ''}${d.motivo && !p ? `<div class="motivo">${esc(d.motivo)}</div>` : ''}</div>`
+  }).join('') || '<p class="suave">No veo ningún disco USB.</p>'
+
+  let der
+  if (flujo && disco && flujo.paso === 'tipo') {
+    const ops = Object.entries(TIPOS).filter(([k]) => k === 'lectura' ? disco.lectura : disco.escritura)
+    der = `<h2>${esc(nombres[disco.serie] || disco.modelo)}: elige la prueba</h2>
+      ${ops.map(([k, t]) => `<button class="op ${flujo.tipo === k ? 'sel' : ''}" data-tipo-op="${k}"><b>${t.n}</b> <span style="display:inline;font-size:12px;color:var(${t.borra ? '--mal' : '--ok'})">${t.borra ? 'borra todo' : 'no borra nada'}</span><span>${t.d} Unas ${dur(disco.bytes / t.vel)}.</span></button>`).join('')}
+      <ol class="pasos"><li>SMART antes</li><li>${TIPOS[flujo.tipo].borra ? 'Escribir y comprobar' : 'Leer'}, tramo a tramo</li><li>SMART después</li><li>Veredicto: apto, vigilar o retirar</li></ol>
+      <p class="peq suave">Si el disco llega a 55 °C se para sola hasta que baja. Se puede pausar o parar, y reanudar desde el último tramo.</p>
+      <div class="acc"><button class="btn" data-cancelar>Cancelar</button><button class="btn prim" data-siguiente>${TIPOS[flujo.tipo].borra ? 'Siguiente' : 'Empezar la lectura'}</button></div>`
+  } else if (flujo && disco && flujo.paso === 'confirmar') {
+    der = `<h2>Confirmar ${TIPOS[flujo.tipo].n.toLowerCase()}</h2>
+      <div class="aviso-rojo"><b>Se borrará todo lo que hay en ${esc(disco.modelo)} (serie ${esc(disco.serie)}).</b> No se puede deshacer.<br>
+      Comprobado ahora: no está montado, no es el disco del sistema y no hay otra prueba en él.</div>
+      <p style="margin:16px 0 0">Para confirmar, escribe el número de serie que pone en la etiqueta del disco:</p>
+      <input type="text" id="serie" autocomplete="off" spellcheck="false" aria-label="Número de serie">
+      <div class="motivo" id="falta">El botón se activa cuando coincide exactamente.</div>
+      <div class="acc"><button class="btn" data-cancelar>Cancelar</button><button class="btn peligro" id="borrar" disabled>Borrar y empezar</button></div>
+      <div class="mal peq" id="err"></div>`
+  } else {
+    flujo = null
+    const hechas = r.pruebas.slice(0, 12).map(p => `<a class="zona" href="#mapas/${encodeURIComponent(p.id)}" style="text-decoration:none"><span>${esc(nombres[p.serie] || p.disco)}, ${esc(p.tipo_nombre.toLowerCase())}</span>
+      <span class="${p.veredicto === 'apto' ? 'ok' : p.veredicto === 'retirar' ? 'mal' : p.veredicto ? 'ojo' : 'suave'}">${cuando(p.inicio)}, ${esc(p.veredicto || p.estado)}</span></a>`).join('')
+    der = `<h2>Cómo funcionan</h2>
+      <p><b>Lectura</b>: no borra nada. Lee todo el disco por tramos y apunta velocidad y errores.</p>
+      <p><b>Escritura</b>: borra todo. Escribe todo el disco y lo comprueba. Solo en discos sin montar, y hay que escribir su número de serie.</p>
+      <p>Las dos miran SMART antes y después y dan un veredicto: <span class="ok">apto</span>, <span class="ojo">vigilar</span> o <span class="mal">retirar</span>.</p>
+      <h2 style="margin-top:24px">Pruebas anteriores</h2>${hechas || '<p class="suave">Ninguna todavía.</p>'}`
+  }
+  $('#p-pruebas').innerHTML = `<div class="cab-p"><h1>Probar un disco</h1><span class="suave">Lectura (no borra nada) o escritura (borra todo).</span></div>
+    <div class="dos" style="margin-top:0"><div>${izq}</div><div>${der}</div></div>`
+  document.querySelectorAll('[data-empezar]').forEach(b => b.addEventListener('click', () => {
+    flujo = {serie: b.dataset.empezar, paso: 'tipo', tipo: b.dataset.tipo}; pintarPruebas()
+  }))
+  document.querySelectorAll('[data-tipo-op]').forEach(b => b.addEventListener('click', () => { flujo.tipo = b.dataset.tipoOp; pintarPruebas() }))
+  document.querySelectorAll('[data-cancelar]').forEach(b => b.addEventListener('click', () => { flujo = null; pintarPruebas() }))
+  const sig = $('[data-siguiente]')
+  if (sig) sig.addEventListener('click', async () => {
+    if (TIPOS[flujo.tipo].borra) { flujo.paso = 'confirmar'; return pintarPruebas() }
+    const j = await api('api/vig/pruebas/empezar', {serie: flujo.serie, tipo: 'lectura'})
+    if (j.error) return alertar(j.error)
+    flujo = null; location.hash = '#mapas/' + encodeURIComponent(j.id)
+  })
+  const inp = $('#serie')
+  if (inp) {
+    inp.focus()
+    inp.addEventListener('input', () => {
+      const ok = inp.value.trim() === flujo.serie
+      $('#borrar').disabled = !ok
+      $('#falta').textContent = ok ? 'Coincide.' : 'El botón se activa cuando coincide exactamente.'
+    })
+    $('#borrar').addEventListener('click', async () => {
+      const j = await api('api/vig/pruebas/empezar', {serie: flujo.serie, tipo: flujo.tipo, confirmacion: inp.value.trim()})
+      if (j.error) { $('#err').textContent = j.error; return }
+      flujo = null; location.hash = '#mapas/' + encodeURIComponent(j.id)
+    })
+  }
+}
+function alertar(t) { const e = document.createElement('p'); e.className = 'mal'; e.textContent = t; $('#p-pruebas').prepend(e) }
+
+// ---------- Mapas ----------
+let mapaSel = null, celdaSel = null
+function nombreMapa(x) {
+  const porSerie = (panel?.discos || []).find(d => d.serie && d.serie === x.serie)
+  const disco = porSerie?.nombre || x.disco || x.nombre
+  const t = x.inicio || x.modificado
+  return `${disco}, ${(x.tipo_nombre || 'Lectura').toLowerCase()}, ${new Date(t * 1000).toLocaleDateString('es-ES', {day: 'numeric', month: 'short'})}`
+}
+const rango = (a, b) => b - a < 200 ? `${fmt(a * 1.073741824)} – ${fmt(b * 1.073741824)} GB` : `${gib(a)} – ${gib(b)}`
+const NOM = {bien: 'Bien', lento: 'Lento', aviso: 'Aviso', error: 'Error'}
+async function pintarMapas() {
+  const lista = (await api('api/mapas')).mapas || []
+  const pid = decodeURIComponent(location.hash.split('/')[1] || '') || mapaSel || lista[0]?.nombre
+  if (!lista.length) { $('#p-mapas').innerHTML = '<div class="cab-p"><h1>Mapas</h1></div><p class="suave">Todavía no hay ningún mapa. Empieza una prueba en la pestaña Pruebas y aparecerá aquí.</p>'; return }
+  if (pid !== mapaSel) celdaSel = null
+  mapaSel = pid
+  const m = await api('api/mapa?nombre=' + encodeURIComponent(pid))
+  const meta = (await api('api/vig/pruebas')).pruebas?.find(p => p.id === pid)
+  if (m.error) { $('#p-mapas').innerHTML = `<p class="mal">${esc(m.error)}</p>`; return }
+  const chips = lista.map(x => `<a href="#mapas/${encodeURIComponent(x.nombre)}" class="${x.nombre === pid ? 'on' : ''}">${esc(nombreMapa(x))}</a>`).join('')
+  const leidos = new Map(m.tramos.map(t => [t[0], t]))
+  let celdas = ''
+  for (let n = 0; n < m.tramos_total; n++) {
+    const t = leidos.get(n)
+    const c = t ? t[6] : (m.estado === 'en marcha' && n === m.tramos_leidos ? 'ahora' : '')
+    celdas += `<button class="celda ${c}${n === celdaSel ? ' sel' : ''}" data-n="${n}" aria-label="Tramo ${n}"></button>`
+  }
+  const k = m.cuenta
+  const zonas = []
+  for (const t of m.tramos) {
+    if (t[6] === 'bien') continue
+    const u = zonas[zonas.length - 1]
+    if (u && u.e === t[6] && u.h === t[0] - 1) { u.hasta = t[2]; u.h = t[0]; u.n++ } else zonas.push({e: t[6], desde: t[1], hasta: t[2], d: t[0], h: t[0], n: 1})
+  }
+  const estado = meta ? (meta.estado === 'terminada' ? `Terminada: ${meta.veredicto}` : meta.estado) : m.estado
+  const chip = estado.startsWith('Terminada') || m.estado === 'terminado' ? (meta?.veredicto === 'retirar' ? 'mal' : meta?.veredicto === 'vigilar' ? 'ojo' : '') : 'act'
+  const v = m.velocidad
+  $('#p-mapas').innerHTML = `<div class="lista-mapas">${chips}</div>
+    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><h1>${esc(m.disco)}</h1>
+      <div class="suave">${esc(meta?.tipo_nombre || 'Lectura')}, tramos de ${fmt(m.tramo_GB * 1.073741824, 1)} GB${meta?.fase && meta.fase !== 'hecha' && meta.fase !== 'superficie' ? ', ' + (meta.fase === 'smart_antes' ? 'leyendo SMART antes' : 'leyendo SMART después') : ''}</div></div>
+      <span class="chip ${chip}" style="align-self:flex-start">${esc(estado)}</span></div>
+    ${meta?.motivo ? `<p class="${meta.veredicto === 'apto' ? 'ok' : meta.veredicto === 'retirar' ? 'mal' : 'ojo'}">${esc(meta.motivo)}</p>` : ''}
+    ${meta?.nota ? `<p class="ojo">${esc(meta.nota)}</p>` : ''}
+    <div class="grande">${fmt(m.pct, 1)} %<small>${gib(m.leido_GB)} de ${m.total_GB ? gib(m.total_GB) : '—'}${m.fin_estimado ? ', acaba ' + fin(m.fin_estimado) : ''}</small></div>
+    <div class="datos">
+      <div class="dato"><b>${v ? fmt(m.estado === 'terminado' ? v.media : v.ahora, 1) + ' MB/s' : '—'}</b><span>${m.estado === 'terminado' ? 'Velocidad media' : 'Velocidad ahora'}</span></div>
+      <div class="dato"><b>${m.temperatura ? m.temperatura.ahora + ' °C' : '—'}</b><span>Temperatura${m.temperatura ? `, máx. ${m.temperatura.max} °C` : ''}</span></div>
+      <div class="dato"><b>${m.reasignados ? fmt(m.reasignados.ahora) : '—'}</b><span>Reasignados${m.reasignados ? (m.reasignados.ahora > m.reasignados.inicio ? `, +${fmt(m.reasignados.ahora - m.reasignados.inicio)} en la prueba` : ', sin cambios') : ''}</span></div>
+      <div class="dato"><b>${fmt(m.errores)}</b><span>Errores</span></div>
+      <div class="dato"><b>${m.tramos_leidos} / ${m.tramos_total}</b><span>Tramos</span></div>
+      <div class="dato"><b>${m.seg_tramo ? dur(m.seg_tramo) : '—'}</b><span>${m.estado === 'terminado' ? 'Por tramo' : 'Por tramo, ahora'}</span></div>
+    </div>
+    ${meta && ['en marcha', 'pausada', 'parada'].includes(meta.estado) ? `<div class="acc" style="margin:0 0 18px">${meta.estado === 'en marcha' ? `<button class="btn" data-orden="pausar">Pausar</button><button class="btn peligro" data-orden="parar">Parar la prueba</button>` : `<button class="btn prim" data-orden="reanudar">Reanudar</button>`}</div>` : ''}
+    <div class="ley"><span><i style="background:var(--ok)"></i>Bien ${k.bien}</span><span><i style="background:#C9A34A"></i>Lento ${k.lento}</span><span><i style="background:var(--ojo)"></i>Aviso ${k.aviso}</span><span><i style="background:var(--mal)"></i>Error ${k.error}</span><span><i style="background:var(--nada)"></i>Sin leer ${m.tramos_total - m.tramos_leidos}</span></div>
+    <div class="rej" id="rej">${celdas}</div>
+    <div id="detalle">Toca un cuadradito para ver sus datos.</div>
+    <div class="dos"><div><h2>Zonas con problemas</h2>${zonas.map(z => `<div class="zona" data-n="${z.d}"><span class="${z.e === 'error' ? 'mal' : 'ojo'}">${NOM[z.e]}</span><span>${rango(z.desde, z.hasta)}, ${z.n} tramo${z.n > 1 ? 's' : ''}</span></div>`).join('') || '<p class="suave">Ninguna.</p>'}</div>
+      <div class="suave peq"><h2 style="color:var(--texto)">Qué significan los colores</h2>Rojo: errores al leer o sectores pendientes. Ámbar: suben los sectores reasignados. Ocre: tramo más lento que sus vecinos. Gris: sin leer.</div></div>`
+  const det = n => {
+    celdaSel = n
+    document.querySelectorAll('.celda.sel').forEach(c => c.classList.remove('sel'))
+    document.querySelector(`.celda[data-n="${n}"]`)?.classList.add('sel')
+    const t = leidos.get(n)
+    $('#detalle').innerHTML = t ? `<b>Tramo ${n}, ${NOM[t[6]]}</b>: ${gib(t[1])} – ${gib(t[2])}. ${fmt(t[3], 1)} MB/s, ${t[4] ?? '—'} °C, reasignados ${t[5] ?? '—'}.${t[7].length ? ' ' + esc(t[7].join(', ')) + '.' : ''}` : `<b>Tramo ${n}</b>: todavía sin leer.`
+  }
+  $('#rej').addEventListener('click', e => { const n = e.target.dataset.n; if (n) det(+n) })
+  document.querySelectorAll('.zona[data-n]').forEach(z => z.addEventListener('click', () => det(+z.dataset.n)))
+  document.querySelectorAll('[data-orden]').forEach(b => b.addEventListener('click', async () => {
+    let cuerpo = {}
+    if (b.dataset.orden === 'reanudar' && meta.tipo !== 'lectura') {
+      const s = prompt(`Para seguir escribiendo en ${meta.disco}, escribe su número de serie:`)
+      if (!s) return
+      cuerpo = {confirmacion: s}
+    }
+    if (b.dataset.orden === 'parar' && !confirm('¿Parar la prueba? Podrás reanudarla después desde el último tramo.')) return
+    const j = await api(`api/vig/pruebas/${encodeURIComponent(pid)}/${b.dataset.orden}`, cuerpo)
+    if (j.error) $('#detalle').innerHTML = `<span class="mal">${esc(j.error)}</span>`
+    setTimeout(pintarMapas, 800)
+  }))
+  if (celdaSel != null) det(celdaSel)
+}
+
+// ---------- Vigilancia ----------
+async function pintarVigilancia() {
+  const e = await api('api/vig/estado')
+  if (e.error) { $('#p-vigilancia').innerHTML = `<p class="mal">${esc(e.error)}</p>`; return }
+  const c = e.config, w = e.wifi || {}
+  const temps = [`<div class="temp"><span>Raspberry</span><b>${grados(e.cpu)}</b></div>`]
+    .concat((e.discos || []).map(d => `<div class="temp"><span>${esc(d.nombre)}</span>${d.temp != null ? `<b>${d.temp} °C</b>` : `<span class="suave">${esc(d.nota || '—')}</span>`}</div>`)).join('')
+  const series = {}
+  ;(e.historial || []).forEach(l => l.trim().split(';').slice(1, -1).forEach(p => { const [k, v] = p.split('='); const n = parseFloat(v); if (!isNaN(n)) (series[k] = series[k] || []).push(n) }))
+  const graf = Object.entries(series).map(([k, v]) => `<div class="temp" style="align-items:center"><span style="width:110px">${esc(k)}</span><span style="flex:1;margin:0 12px">${linea(v.filter((x, i) => i % 10 === 0))}</span><span class="suave peq">${Math.min(...v)}–${Math.max(...v)} °C</span></div>`).join('')
+  $('#p-vigilancia').innerHTML = `<div class="cab-p"><h1>${{bien: 'Todo bien', aviso: 'Hay un aviso de temperatura', corte: 'Corte por temperatura', apagar: 'Apagando por temperatura'}[e.nivel] || '…'}</h1>${c.simulacro ? '<span class="ojo">En simulacro: avisa, pero no corta ni apaga.</span>' : ''}</div>
+    <div class="dos" style="margin-top:0">
+      <div><h2>Temperaturas ahora</h2>${temps}<h2 style="margin-top:24px">Últimas 24 horas</h2>${graf || '<p class="suave">Sin datos todavía.</p>'}</div>
+      <div><h2>Wi-Fi</h2><p>${w.hora ? (w.red ? '<span class="chip">Con red</span>' : `<span class="chip mal">Sin red, ${w.fallos} fallos</span>`) : '<span class="suave">Esperando la primera comprobación…</span>'}</p>
+        <p class="suave">Cada 2 minutos. Sin red: a los 4 min reconecta, a los 8 apaga y enciende el Wi-Fi y a los 20 reinicia la Raspberry, solo si lleva más de 6 h encendida y no hay una prueba de disco en marcha.${w.pasivo ? ' Ahora solo mira: sigue activo el vigilante antiguo del sistema.' : ''}${c.wifi_vigia === false ? ' <b>Desactivado: solo mira.</b>' : ''}</p>
+        <pre>${esc((w.registro || []).slice().reverse().join(''))}</pre>
+        <div class="acc"><button class="btn" data-cfg='{"wifi_vigia":${c.wifi_vigia === false}}'>${c.wifi_vigia === false ? 'Activar el vigilante del Wi-Fi' : 'Desactivar el vigilante del Wi-Fi'}</button></div>
+        <h2 style="margin-top:28px">Avisos</h2>
+        <p class="suave">Uptime Kuma: ${c.kuma_url ? 'configurado' : 'sin configurar'}. Umbrales (aviso, corte, apagar): Raspberry ${c.cpu.join(' / ')} °C; discos ${c.hdd.join(' / ')} °C.</p>
+        <input type="text" id="kuma" placeholder="URL del monitor Push de Uptime Kuma (…/api/push/…)" autocomplete="off">
+        <div class="acc"><button class="btn" id="gkuma">Guardar URL</button><button class="btn" data-cfg='{"simulacro":${!c.simulacro}}'>${c.simulacro ? 'Quitar simulacro (permitir cortes y apagado)' : 'Volver a simulacro'}</button></div>
+        <div id="msg" class="peq suave"></div>
+        <h2 style="margin-top:28px">Sucesos</h2><pre>${esc((e.eventos || []).slice().reverse().join('\n'))}</pre></div>
+    </div>`
+  const enviar = async d => { const j = await api('api/vig/config', d); $('#msg').textContent = j.error || 'Guardado.'; setTimeout(pintarVigilancia, 600) }
+  document.querySelectorAll('[data-cfg]').forEach(b => b.addEventListener('click', () => enviar(JSON.parse(b.dataset.cfg))))
+  $('#gkuma').addEventListener('click', () => enviar({kuma_url: $('#kuma').value}))
+}
+
+// ---------- navegación ----------
+const PINTAR = {discos: pintarDiscos, pruebas: pintarPruebas, mapas: pintarMapas, vigilancia: pintarVigilancia}
+function pestana() { return (location.hash.slice(1).split('/')[0] || 'discos') }
+async function mostrar() {
+  const p = PINTAR[pestana()] ? pestana() : 'discos'
+  document.querySelectorAll('.pant').forEach(s => s.classList.toggle('on', s.id === 'p-' + p))
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.p === p))
+  try { await PINTAR[p]() } catch (e) { $('#p-' + p).innerHTML = '<p class="mal">No se pudo cargar. Se reintenta solo.</p>' }
+  cabecera()
+}
+async function cabecera() {
+  if (!panel) try { panel = await api('api/panel') } catch (e) { return }
+  $('#cabecera').textContent = `Raspberry ${grados(panel.cpu)} · Wi-Fi ${panel.wifi === false ? 'sin red' : panel.wifi ? 'bien' : '—'}`
+}
+window.addEventListener('hashchange', mostrar)
+mostrar()
+setInterval(() => { if (!flujo && !document.activeElement?.matches('input')) mostrar() }, 30000)
+setInterval(hace, 1000)
+</script>
+</body>
+</html>
