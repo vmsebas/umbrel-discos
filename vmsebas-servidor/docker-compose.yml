@@ -9,7 +9,7 @@ services:
   # La página: igual de acotada que la antigua app Discos. Solo lee discos y mapas.
   # Lo que cambia algo (empezar o parar una prueba, ajustes) se lo pide al vigilante.
   web:
-    image: ghcr.io/vmsebas/umbrel-discos:0.7.1@sha256:8f05aa8172b521bc7e9dd9382b30187fc0e78a23c2b3dcd5bbb7c18022d984f0
+    image: ghcr.io/vmsebas/umbrel-discos:main-58a297b@sha256:8c5049ee694cab8941029296c47e711dfa08749692ee1f68033e3e69c3eeef2a
     user: "0:0"
     init: true
     restart: on-failure
@@ -36,7 +36,7 @@ services:
   # con corte y apagado, Wi-Fi, pruebas de disco y SMART largo mensual. Solo acepta órdenes
   # con la clave de la app (APP_SEED), que únicamente conoce la pieza web.
   vigilante:
-    image: ghcr.io/vmsebas/umbrel-discos:0.7.1@sha256:8f05aa8172b521bc7e9dd9382b30187fc0e78a23c2b3dcd5bbb7c18022d984f0
+    image: ghcr.io/vmsebas/umbrel-discos:main-58a297b@sha256:8c5049ee694cab8941029296c47e711dfa08749692ee1f68033e3e69c3eeef2a
     command: ["python3", "/app/vigilancia.py"]
     privileged: true
     pid: host
