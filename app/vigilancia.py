@@ -598,6 +598,33 @@ REV = Revisiones()
 
 # ---------- web ----------
 
+def autotest_ahora(serie, tipo):
+    """Autotest SMART corto o largo pedido desde la ficha. Nunca el del sistema ni un disco ocupado."""
+    p = pruebas()
+    d = p._buscar(serie)
+    if not d:
+        return {"error": "No encuentro ese disco conectado."}
+    if d == _sistema():
+        return {"error": "Es el disco del sistema: no se le piden autotests."}
+    if p.en_prueba(serie) or p.eq.ocupado_fuera(d, serie):
+        return {"error": "Tiene una prueba en marcha: espera a que acabe."}
+    orden = "short" if tipo == "corto" else "long"
+    ok = False
+    for extra in ([], ["-d", "sat"]):
+        r = subprocess.run(["smartctl", "-t", orden, *extra, f"{DEV}/{d}"], capture_output=True, text=True, timeout=30)
+        if "has begun" in r.stdout.lower():
+            ok = True
+            break
+    if not ok:
+        return {"error": "El disco no aceptó el autotest (puede que ya tenga uno en marcha)."}
+    if tipo == "largo":
+        rv = REV.leer()
+        rv[serie] = {"hecha": int(time.time()), "ok": True, "modelo": p.eq.info(d)["modelo"]}
+        REV.guardar(rv)
+    evento(f"Autotest SMART {tipo} pedido en {d} ({serie})")
+    return {"ok": True, "minutos": 2 if tipo == "corto" else None}
+
+
 def widget():
     with LOCK:
         e = dict(VIG.estado)
@@ -681,6 +708,16 @@ class Web(BaseHTTPRequestHandler):
             pid, orden = m.groups()
             r = pruebas().reanudar(pid, str(nuevo.get("confirmacion", ""))) if orden == "reanudar" else getattr(pruebas(), orden)(pid)
             return self._json(r, 400 if "error" in r else 200)
+        m = re.match(r"^/api/smart/([A-Za-z0-9._-]+)/(corto|largo)$", ruta)
+        if m:
+            r = autotest_ahora(*m.groups())
+            return self._json(r, 400 if "error" in r else 200)
+        if ruta == "/api/aviso-disco":
+            texto = str(nuevo.get("texto", ""))[:300]
+            if texto:
+                evento("Disco: " + texto)
+                avisar_kuma(leer_config()["kuma_url"], 1, texto, 0)
+            return self._json({"ok": True})
         if ruta != "/api/config":
             return self.send_error(404)
         c = leer_config()

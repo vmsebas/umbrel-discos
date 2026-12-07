@@ -113,6 +113,37 @@ class Equipo:
             pass
         return res
 
+    def carpetas(self, disco):
+        """Particiones del disco montadas en el equipo: [{part, destino, usado (bytes)}]."""
+        res = []
+        try:
+            with open(os.path.join(PROC, "1", "mountinfo")) as f:
+                lineas = f.readlines()
+        except OSError:
+            return res
+        vistas = set()
+        for linea in lineas:
+            izq, _, der = linea.partition(" - ")
+            izq, der = izq.split(), der.split()
+            if len(izq) < 5 or len(der) < 2 or not der[1].startswith("/dev/"):
+                continue
+            part = os.path.basename(der[1])
+            if not part.startswith(disco) or part in vistas:
+                continue
+            vistas.add(part)
+            destino = izq[4].replace("\\040", " ")
+            try:
+                st = os.statvfs(os.path.join(PROC, "1", "root") + destino)
+                usado = (st.f_blocks - st.f_bfree) * st.f_frsize
+            except OSError:
+                usado = None
+            res.append({"part": part, "destino": destino, "usado": usado})
+        return res
+
+    def desmontar(self, part):
+        """Desmonta la partición en el equipo (todas sus carpetas), sin apagar el disco."""
+        _correr(["nsenter", "-t", "1", "-m", "--", "umount", "-A", f"/dev/{part}"], timeout=60)
+
     def ocupado_fuera(self, disco, serie):
         """True si un proceso del equipo (no nuestro) usa el disco: mapa.sh, badblocks, dd…"""
         nuestro = os.getpid()
@@ -135,6 +166,17 @@ class Equipo:
 
 def _slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:40] or "disco"
+
+
+VACIO = 1024 ** 3   # por debajo de 1 GB usado, un disco montado cuenta como vacío
+
+
+def _gb(b):
+    return f"{b / 1024 ** 3:.0f} GB" if b >= 1024 ** 3 else f"{b / 1024 ** 2:.0f} MB"
+
+
+def _carpeta(destino):
+    return destino.rstrip("/").rsplit("/", 1)[-1] or destino
 
 
 class Pruebas:
@@ -210,7 +252,9 @@ class Pruebas:
             elif self.en_prueba(info["serie"]) or self.eq.ocupado_fuera(d, info["serie"]):
                 item.update(lectura=False, escritura=False, motivo="Ya hay una prueba en marcha en este disco.")
             elif item["montado"]:
-                item.update(lectura=True, escritura=False, motivo="Escritura bloqueada: está montado y tiene datos.")
+                motivo = self._por_que_no_desmontar(d)
+                item["carpetas"] = [_carpeta(c["destino"]) for c in self.eq.carpetas(d)]
+                item.update(lectura=True, escritura=not motivo, motivo=motivo)
             else:
                 item.update(lectura=True, escritura=True, motivo="")
             res.append(item)
@@ -236,11 +280,39 @@ class Pruebas:
         if self.en_prueba(serie) or self.eq.ocupado_fuera(d, serie):
             return None, "Ya hay una prueba en marcha en este disco."
         if TIPOS[tipo]["borra"]:
-            if {d, *self.eq.particiones(d)} & self.eq.montajes():
-                return None, "El disco está montado: desmóntalo antes de una prueba de escritura."
+            montado = {d, *self.eq.particiones(d)} & self.eq.montajes()
+            if montado:
+                motivo = self._por_que_no_desmontar(d)
+                if motivo:
+                    return None, motivo
             if (confirmacion or "").strip() != serie:
                 return None, "El número de serie no coincide."
+            if montado:
+                # Solo un disco vacío y con la serie ya confirmada: se desmonta aquí, sin apagarlo.
+                for c in self.eq.carpetas(d):
+                    self.eq.desmontar(c["part"])
+                quedan = [_carpeta(c["destino"]) for c in self.eq.carpetas(d)]
+                if quedan or {d, *self.eq.particiones(d)} & self.eq.montajes():
+                    return None, (f"No se pudo desmontar «{', '.join(quedan) or d}»: algo lo está usando. "
+                                  "Cierra lo que tenga abierto en esa carpeta y vuelve a probar.")
+                self.evento(f"Desmontado {d} para la prueba de escritura")
         return d, None
+
+    def _por_que_no_desmontar(self, d):
+        """'' si el disco montado se puede desmontar para escribir; si no, el motivo.
+
+        Solo discos externos casi vacíos: Almacen, Copias o cualquiera con datos siguen prohibidos."""
+        carpetas = self.eq.carpetas(d)
+        if not carpetas:
+            return "Escritura bloqueada: está montado y no sé dónde."
+        for c in carpetas:
+            if "/external/" not in c["destino"]:
+                return "Escritura bloqueada: está montado fuera de los discos externos."
+            if c["usado"] is None:
+                return "Escritura bloqueada: está montado y no puedo ver si tiene datos."
+            if c["usado"] >= VACIO:
+                return f"Escritura bloqueada: está montado y tiene datos ({_gb(c['usado'])} en «{_carpeta(c['destino'])}»)."
+        return ""
 
     # --- órdenes ---
 

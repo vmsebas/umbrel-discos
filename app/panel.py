@@ -23,6 +23,40 @@ VIGILADOS = {
     "timeouts": "comandos con tiempo agotado",
     "crc": "errores de conexión (cable o adaptador)",
 }
+# id -> (nombre, qué significa, crítico: cualquier valor bruto > 0 merece atención)
+ATRIBUTOS = {
+    1: ("Errores de lectura", "Errores al leer la superficie. En Seagate el número bruto es enorme y normal: mira el valor normalizado.", False),
+    3: ("Tiempo de arranque", "Lo que tarda en girar a velocidad normal.", False),
+    4: ("Arranques del motor", "Veces que ha empezado a girar.", False),
+    5: ("Sectores reasignados", "Sectores dañados que el disco ha sustituido por otros de reserva. Si sube, el disco se está estropeando.", True),
+    7: ("Errores de posicionamiento", "Fallos al colocar el cabezal. En Seagate el bruto es grande y normal.", False),
+    9: ("Horas encendido", "Tiempo total funcionando.", False),
+    10: ("Reintentos de giro", "Veces que le costó empezar a girar. Debe ser 0.", True),
+    12: ("Encendidos", "Veces que se ha encendido.", False),
+    173: ("Desgaste (SSD)", "Ciclos de borrado medios de las celdas.", False),
+    177: ("Desgaste (SSD)", "Vida usada de las celdas: el valor normalizado baja hasta el umbral.", False),
+    183: ("Bajadas de velocidad SATA", "Veces que la conexión bajó de velocidad: cable o adaptador.", False),
+    184: ("Errores de extremo a extremo", "Datos que se corrompieron dentro del disco. Debe ser 0.", True),
+    187: ("Errores no corregibles", "Lecturas que el disco no pudo corregir. Debe ser 0.", True),
+    188: ("Comandos caducados", "Órdenes que tardaron demasiado: disco o conexión con problemas.", True),
+    190: ("Temperatura del aire", "Temperatura interna según el fabricante.", False),
+    191: ("Golpes", "Golpes o vibraciones detectados.", False),
+    192: ("Apagados bruscos", "Veces que se cortó la corriente sin aparcar el cabezal.", False),
+    193: ("Ciclos del cabezal", "Veces que el cabezal se ha aparcado. Los fabricantes garantizan unos 300.000.", False),
+    194: ("Temperatura", "Temperatura actual (°C).", False),
+    195: ("Errores corregidos (ECC)", "Errores que el disco corrigió por sí mismo.", False),
+    196: ("Reasignaciones", "Veces que el disco ha tenido que reasignar sectores.", True),
+    197: ("Sectores pendientes", "Sectores dudosos esperando ser reescritos o reasignados. Debe ser 0.", True),
+    198: ("Sectores incorregibles", "Sectores que no se pudieron leer ni en la comprobación interna. Debe ser 0.", True),
+    199: ("Errores de conexión (CRC)", "Datos dañados en el cable o adaptador, no en el disco.", False),
+    200: ("Errores de escritura", "Errores al escribir en la superficie.", True),
+    231: ("Vida restante (SSD)", "Porcentaje de vida que le queda.", False),
+    232: ("Reserva disponible (SSD)", "Bloques de reserva que quedan.", False),
+    233: ("Desgaste del medio (SSD)", "Baja de 100 hacia 0 con el uso.", False),
+    240: ("Horas de vuelo del cabezal", "Tiempo con el cabezal leyendo o escribiendo.", False),
+    241: ("Total escrito", "Cantidad total de datos escritos.", False),
+    242: ("Total leído", "Cantidad total de datos leídos.", False),
+}
 CICLOS_LIMITE = 300000
 HORAS_MAYOR = 5 * 8766          # 5 años encendido
 TEMP_CALIENTE = 45
@@ -92,29 +126,47 @@ def diario(n=40):
 
 
 def registrar_smart(clave, s, nombre=None, ahora=None):
-    """Guarda la lectura y apunta en el diario lo que haya subido desde la anterior.
+    """Guarda la lectura y apunta en el diario lo que haya empeorado desde la anterior.
 
-    `nombre` es la clave del disco en el historial (mejor el número de serie).
+    `clave` es la clave del disco en el historial (mejor el número de serie). Devuelve los
+    textos nuevos del diario, para avisar también fuera (Uptime Kuma).
     """
     ahora = ahora or time.time()
     if not s or s.get("smart") != "ok":
-        return {}
+        return []
+    novedades = []
     with LOCK:
         h = _leer_json(HISTORIAL, {})
         nombre = nombre or clave
         lecturas = h.setdefault(clave, [])
         actual = {k: s.get(k) for k in (*VIGILADOS, "ciclos", "horas")}
+        at = s.get("autotest") or {}
+        actual["at"] = [at.get("horas"), at.get("ok")] if at else None
         if lecturas:
             previo = lecturas[-1]["v"]
             for k, texto in VIGILADOS.items():
                 a, b = previo.get(k), actual.get(k)
                 if a is not None and b is not None and b > a:
                     nivel = "aviso" if k in ("reasignados", "crc", "timeouts") else "error"
-                    apuntar(f"{nombre}: {texto} {num(a)} → {num(b)}.", nivel, ahora)
+                    novedades.append((f"{nombre}: {texto} {num(a)} → {num(b)}.", nivel))
+            if at and actual["at"] != previo.get("at") and at.get("ok") is not None:
+                cual = "largo" if at.get("largo") else "corto"
+                novedades.append((f"{nombre}: autotest SMART {cual} terminado bien.", "info") if at["ok"] else
+                                 (f"{nombre}: el autotest SMART {cual} ha fallado ({at.get('texto', '')}).", "error"))
         if not lecturas or ahora - lecturas[-1]["t"] >= 1800 or lecturas[-1]["v"] != actual:
             lecturas.append({"t": int(ahora), "v": actual})
         del lecturas[:-400]
         _guardar_json(HISTORIAL, h)
+    for texto, nivel in novedades:
+        apuntar(texto, nivel, ahora)
+    return [t for t, n in novedades if n != "info"]
+
+
+def historial(clave):
+    """[[t, reasignados, pendientes, horas]] para la gráfica de la ficha."""
+    with LOCK:
+        lecturas = _leer_json(HISTORIAL, {}).get(clave) or []
+    return [[x["t"], x["v"].get("reasignados"), x["v"].get("pendientes"), x["v"].get("horas")] for x in lecturas]
 
 
 def subidas(clave, ahora=None):
