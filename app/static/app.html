@@ -233,7 +233,7 @@ async function pintarPruebas() {
   let izq = r.discos.map(d => {
     const nom = d.sistema ? 'SSD sistema' : nombres[d.serie] || d.modelo || d.disco
     const p = enMarcha[d.serie]
-    const est = p ? `<span class="chip act">${esc(p.tipo_nombre)}, ${p.estado}</span>` : d.montado ? '<span class="peq suave">montado</span>' : '<span class="peq suave">sin montar</span>'
+    const est = p ? `<span class="chip act">${esc(p.tipo_nombre)}, ${p.estado}</span>` : d.montado ? `<span class="peq suave">montado${d.carpetas?.length ? ' como «' + esc(d.carpetas.join(', ')) + '»' : ''}</span>` : '<span class="peq suave">sin montar</span>'
     const botones = p ? `<a class="btn prim" href="#mapas/${encodeURIComponent(p.id)}">Ver la prueba</a>` :
       `<button class="btn" data-empezar="${esc(d.serie)}" data-tipo="lectura" ${d.lectura ? '' : 'disabled'}>Prueba de lectura</button>
        <button class="btn peligro" data-empezar="${esc(d.serie)}" data-tipo="escritura" ${d.escritura ? '' : 'disabled'}>Prueba de escritura</button>`
@@ -253,7 +253,7 @@ async function pintarPruebas() {
   } else if (flujo && disco && flujo.paso === 'confirmar') {
     der = `<h2>Confirmar ${TIPOS[flujo.tipo].n.toLowerCase()}</h2>
       <div class="aviso-rojo"><b>Se borrará todo lo que hay en ${esc(disco.modelo)} (serie ${esc(disco.serie)}).</b> No se puede deshacer.<br>
-      Comprobado ahora: no está montado, no es el disco del sistema y no hay otra prueba en él.</div>
+      ${disco.montado ? `Está montado como «${esc((disco.carpetas || []).join(', '))}», casi vacío: Servidor lo desmontará antes de empezar.<br>` : ''}Comprobado ahora: no es el disco del sistema, no tiene datos y no hay otra prueba en él.</div>
       <p style="margin:16px 0 0">Para confirmar, escribe el número de serie que pone en la etiqueta del disco:</p>
       <input type="text" id="serie" autocomplete="off" spellcheck="false" aria-label="Número de serie">
       <div class="motivo" id="falta">El botón se activa cuando coincide exactamente.</div>
@@ -265,7 +265,7 @@ async function pintarPruebas() {
       <span class="${p.veredicto === 'apto' ? 'ok' : p.veredicto === 'retirar' ? 'mal' : p.veredicto ? 'ojo' : 'suave'}">${cuando(p.inicio)}, ${esc(p.veredicto || p.estado)}</span></a>`).join('')
     der = `<h2>Cómo funcionan</h2>
       <p><b>Lectura</b>: no borra nada. Lee todo el disco por tramos y apunta velocidad y errores.</p>
-      <p><b>Escritura</b>: borra todo. Escribe todo el disco y lo comprueba. Solo en discos sin montar, y hay que escribir su número de serie.</p>
+      <p><b>Escritura</b>: borra todo. Escribe todo el disco y lo comprueba. Solo en discos vacíos (si está montado, Servidor lo desmonta), nunca en uno con datos ni en el del sistema, y hay que escribir su número de serie.</p>
       <p>Las dos miran SMART antes y después y dan un veredicto: <span class="ok">apto</span>, <span class="ojo">vigilar</span> o <span class="mal">retirar</span>.</p>
       <h2 style="margin-top:24px">Pruebas anteriores</h2>${hechas || '<p class="suave">Ninguna todavía.</p>'}`
   }

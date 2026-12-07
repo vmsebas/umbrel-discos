@@ -2,7 +2,7 @@ manifestVersion: 1
 id: vmsebas-servidor
 category: files
 name: Servidor
-version: "1.0.0"
+version: "1.0.1"
 tagline: Discos, pruebas y vigilancia del Umbrel en una sola app
 icon: https://raw.githubusercontent.com/vmsebas/umbrel-discos/main/vmsebas-servidor/icon.svg
 description: >-
@@ -28,7 +28,9 @@ support: https://github.com/vmsebas/umbrel-discos/issues
 port: 4876
 gallery: []
 releaseNotes: >-
-  Primera versión: Discos y Vigilancia en una sola app, con pruebas de disco con botón.
+  La prueba de escritura se puede lanzar en un disco montado si está vacío: Servidor lo
+  desmonta solo tras confirmar el número de serie. Los discos con datos (Almacen, Copias)
+  y el del sistema siguen bloqueados. Próximas revisiones SMART repartidas una por noche.
 dependencies: []
 path: ""
 defaultUsername: ""

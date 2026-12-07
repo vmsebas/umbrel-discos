@@ -14,6 +14,8 @@ class EquipoFalso:
         self.d = {"sda": ("WD Blue SSD", "SIS1", 250), "sdb": ("WD Red", "ALM1", 3000),
                   "sdc": ("TOSHIBA MD04ACA400", "Y54HKFDLFSAA", 40)}
         self.montados = {"sda2", "sdb1"}
+        self.usado = {"sda2": 60 * 1024 ** 3, "sdb1": 500 * 1024 ** 3, "sdc1": 80 * 1024 ** 2}
+        self.no_desmonta = False
         self.fuera = set()
         self.reas = 2656
 
@@ -28,13 +30,23 @@ class EquipoFalso:
         return {"reasignados": self.reas, "pendientes": 0, "incorregibles": 0, "temp": 44}
 
     def particiones(self, d):
-        return [d + "1", d + "2"] if d != "sdc" else []
+        return [d + "1", d + "2"] if d != "sdc" else ["sdc1"]
 
     def montajes(self):
         return set(self.montados)
 
     def ocupado_fuera(self, d, serie):
         return d in self.fuera
+
+    def carpetas(self, d):
+        destino = {"sda2": "/", "sdb1": "/home/umbrel/umbrel/external/Almacen",
+                   "sdc1": "/home/umbrel/umbrel/external/Pruebas"}
+        return [{"part": p, "destino": destino[p], "usado": self.usado[p]}
+                for p in sorted(self.montados) if p.startswith(d)]
+
+    def desmontar(self, part):
+        if not self.no_desmonta:
+            self.montados.discard(part)
 
 
 def esperar(p, pid, estado, s=5):
@@ -69,7 +81,8 @@ class Motor(unittest.TestCase):
 
     def test_salvaguardas_de_escritura(self):
         self.assertIn("sistema", self.p.empezar("SIS1", "lectura")["error"])
-        self.assertIn("montado", self.p.empezar("ALM1", "escritura", "ALM1")["error"])
+        self.assertIn("tiene datos", self.p.empezar("ALM1", "escritura", "ALM1")["error"])
+        self.assertIn("sdb1", self.eq.montados)
         self.assertIn("serie", self.p.empezar("Y54HKFDLFSAA", "escritura", "Y54HKFDLFSA")["error"])
         self.eq.fuera.add("sdc")
         self.assertIn("marcha", self.p.empezar("Y54HKFDLFSAA", "lectura")["error"])
@@ -81,6 +94,29 @@ class Motor(unittest.TestCase):
         self.assertEqual([o[1] for o in self.ordenes], [0, 10240, 20480, 30720])
         self.assertEqual(p["veredicto"], "retirar")
         self.assertIn("3 errores", p["motivo"])
+
+    def test_escritura_desmonta_un_disco_vacio(self):
+        self.eq.montados.add("sdc1")
+        l = {x["disco"]: x for x in self.p.lista()}["sdc"]
+        self.assertEqual((l["escritura"], l["carpetas"]), (True, ["Pruebas"]))
+        # sin la serie exacta no se desmonta nada
+        self.assertIn("serie", self.p.empezar("Y54HKFDLFSAA", "escritura", "x")["error"])
+        self.assertIn("sdc1", self.eq.montados)
+        self.eq.no_desmonta = True
+        self.assertIn("desmontar", self.p.empezar("Y54HKFDLFSAA", "escritura", "Y54HKFDLFSAA")["error"])
+        self.eq.no_desmonta = False
+        r = self.p.empezar("Y54HKFDLFSAA", "escritura", "Y54HKFDLFSAA")
+        self.assertTrue(r.get("ok"), r)
+        self.assertNotIn("sdc1", self.eq.montados)
+        esperar(self.p, r["id"], "terminada")
+
+    def test_disco_montado_con_datos_no_se_escribe(self):
+        self.eq.montados.add("sdc1")
+        self.eq.usado["sdc1"] = 5 * 1024 ** 3
+        l = {x["disco"]: x for x in self.p.lista()}["sdc"]
+        self.assertFalse(l["escritura"])
+        self.assertIn("5 GB", l["motivo"])
+        self.assertIn("tiene datos", self.p.empezar("Y54HKFDLFSAA", "escritura", "Y54HKFDLFSAA")["error"])
 
     def test_escritura_usa_patrones_y_apto(self):
         self.p._tramo = lambda pid, d, mb, c, pat: (self.ordenes.append(pat), 0)[1]
