@@ -2,7 +2,7 @@ manifestVersion: 1
 id: vmsebas-vigilancia
 category: files
 name: Vigilancia
-version: "0.2.0"
+version: "0.1.0"
 tagline: Temperaturas de la Raspberry y los discos, con avisos y corte seguro
 icon: https://raw.githubusercontent.com/vmsebas/umbrel-discos/main/vmsebas-vigilancia/icon.svg
 description: >-
@@ -23,9 +23,7 @@ support: https://github.com/vmsebas/umbrel-discos/issues
 port: 4875
 gallery: []
 releaseNotes: >-
-  Vigilante del Wi-Fi: cada 2 minutos comprueba si hay red; si no la hay, reconecta, apaga y
-  enciende el Wi-Fi y, como último recurso, reinicia la Raspberry (solo si lleva más de 6 h
-  encendida y no hay un análisis de disco en marcha). Quita el ahorro de energía del Wi-Fi.
+  Primera versión: temperaturas, avisos a Uptime Kuma, corte y apagado (en simulacro).
 dependencies: []
 path: ""
 defaultUsername: ""
