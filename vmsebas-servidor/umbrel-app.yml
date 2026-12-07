@@ -28,9 +28,10 @@ support: https://github.com/vmsebas/umbrel-discos/issues
 port: 4876
 gallery: []
 releaseNotes: >-
-  La prueba de escritura se puede lanzar en un disco montado si está vacío: Servidor lo
-  desmonta solo tras confirmar el número de serie. Los discos con datos (Almacen, Copias)
-  y el del sistema siguen bloqueados. Próximas revisiones SMART repartidas una por noche.
+  Ficha de cada disco al tocar su fila: todos los valores SMART explicados, historial de
+  autotests y evolución de los sectores reasignados, con botones para lanzar un SMART corto o
+  largo. Avisos a Uptime Kuma y al Diario cuando un disco empeora. La prueba de escritura
+  desmonta sola un disco vacío; los discos con datos y el del sistema siguen bloqueados.
 dependencies: []
 path: ""
 defaultUsername: ""

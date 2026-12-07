@@ -85,6 +85,15 @@ input[type=text]{width:100%;max-width:360px;margin-top:8px;background:var(--hond
 .lista-mapas a{font-size:13px;padding:6px 12px;border:1px solid var(--linea);border-radius:999px;text-decoration:none;color:var(--suave)}
 .lista-mapas a.on{color:var(--texto);border-color:var(--act)}
 
+/* ficha */
+.escalon{width:100%;height:80px;display:block;margin:8px 0 4px}
+table.smart{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:10px}
+table.smart th{font:600 12px "Plex Cond";color:var(--suave);text-align:left;padding:6px 8px;border-bottom:1px solid var(--linea)}
+table.smart td{padding:9px 8px;border-top:1px solid var(--linea);vertical-align:top}
+table.smart .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.smart tr.mal b{color:var(--mal)}table.smart tr.ojo b{color:var(--ojo)}
+table.smart td .p{display:inline-block;width:8px;height:8px;border-radius:50%;margin-top:5px;background:var(--ok)}table.smart td .p.aviso{background:var(--ojo)}table.smart td .p.error{background:var(--mal)}
+
 /* vigilancia */
 .temp{display:flex;justify-content:space-between;padding:9px 0;border-top:1px solid var(--linea);font-size:14px}
 pre{font:12px/1.5 Plex;color:var(--suave);white-space:pre-wrap;margin:10px 0 0;max-height:260px;overflow:auto}
@@ -99,6 +108,7 @@ pre{font:12px/1.5 Plex;color:var(--suave);white-space:pre-wrap;margin:10px 0 0;m
   .dos{grid-template-columns:1fr}
   nav{padding:12px 16px 0;gap:16px}nav .r{display:none}
   main{padding:20px 16px 40px}
+  table.smart th:last-child,table.smart td:last-child{display:none}
 }
 </style>
 </head>
@@ -159,6 +169,8 @@ const grados = t => t == null ? '—' : (Math.round(t * 10) / 10).toLocaleString
 // ---------- Discos ----------
 let panel = null
 async function pintarDiscos() {
+  const clave = decodeURIComponent(location.hash.split('/')[1] || '')
+  if (clave) return pintarFicha(clave)
   const p = panel = await api('api/panel')
   const filas = p.discos.map(d => {
     const enPrueba = d.prueba && d.prueba.estado === 'en marcha'
@@ -178,7 +190,7 @@ async function pintarDiscos() {
         `${cuando(pr.fecha)}${pr.veredicto ? ', ' + pr.veredicto : pr.estado === 'terminado' ? ', terminada' : ', ' + pr.estado}`
       prueba = `<div class="tira">${d.tira.map(c => `<i class="${c}"></i>`).join('')}</div><div class="peq suave" style="margin-top:4px">${esc(txt)}</div>`
     }
-    const destino = d.prueba ? '#mapas/' + encodeURIComponent(d.prueba.id) : d.papel === 'sistema' ? '' : '#pruebas'
+    const destino = d.conectado ? '#discos/' + encodeURIComponent(d.serie || d.nombre) : ''
     return `<div class="fila" ${destino ? `data-ir="${destino}" tabindex="0"` : ''}>
       <span class="led ${led}"></span>
       <div><div class="n">${esc(d.nombre)}</div><div class="peq suave">${esc([d.modelo !== d.nombre && d.modelo, sub].filter(Boolean).join(', '))}</div></div>
@@ -211,6 +223,52 @@ async function pintarDiscos() {
     await fetch('api/olvidar?nombre=' + encodeURIComponent(b.dataset.olvidar), {method: 'POST'}); pintarDiscos()
   }))
   hace()
+}
+// ---------- ficha de un disco ----------
+function escalon(h) {
+  // Reasignados en el tiempo: línea en escalera, con fecha del primer y último dato.
+  const v = h.filter(x => x[1] != null)
+  if (v.length < 2) return '<p class="suave peq">Aún no hay historial: se apunta cada 30 minutos.</p>'
+  const t0 = v[0][0], t1 = v[v.length - 1][0] || t0 + 1, mn = Math.min(...v.map(x => x[1])), mx = Math.max(...v.map(x => x[1]))
+  const y = r => (mx === mn ? 20 : 36 - (r - mn) / (mx - mn) * 32).toFixed(1)
+  let pts = ''
+  v.forEach((x, i) => { const px = ((x[0] - t0) / (t1 - t0) * 100).toFixed(2); pts += (i ? `${px},${y(v[i - 1][1])} ` : '') + `${px},${y(x[1])} ` })
+  const f = t => new Date(t * 1000).toLocaleDateString('es-ES', {day: 'numeric', month: 'short'})
+  return `<svg class="escalon" viewBox="0 0 100 40" preserveAspectRatio="none" aria-label="Reasignados de ${fmt(v[0][1])} a ${fmt(v[v.length - 1][1])}"><polyline fill="none" stroke="${mx > mn ? 'var(--ojo)' : 'var(--ok)'}" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${pts}"/></svg>
+    <div class="peq suave" style="display:flex;justify-content:space-between"><span>${f(t0)}: ${fmt(v[0][1])}</span><span>${mx > mn ? `subió ${fmt(mx - mn)}` : 'sin cambios'}</span><span>${f(t1)}: ${fmt(v[v.length - 1][1])}</span></div>`
+}
+async function pintarFicha(clave) {
+  const d = await api('api/disco?clave=' + encodeURIComponent(clave))
+  if (d.error) { $('#p-discos').innerHTML = `<p><a href="#discos">← Todos los discos</a></p><p class="mal">${esc(d.error)}</p>`; return }
+  const sistema = d.papel === 'sistema'
+  const ats = (d.autotests || []).map(t => `<div class="ev"><span class="suave">${t.horas != null ? fmt(t.horas) + ' h' : '—'}</span><span class="p ${t.ok === false ? 'error' : t.ok ? 'info' : 'aviso'}"></span><span>${t.tipo === 'largo' ? 'Largo' : 'Corto'}: ${t.ok === false ? 'falló' : t.ok ? 'bien' : 'cancelado'} <span class="suave peq">(${esc(t.texto)})</span></span></div>`).join('')
+  const filas = (d.atributos || []).map(a => `<tr class="${a.estado}"><td><span class="p ${a.estado === 'mal' ? 'error' : a.estado === 'ojo' ? 'aviso' : 'info'}"></span></td>
+    <td><b>${esc(a.nombre)}</b>${a.texto ? `<div class="peq suave">${esc(a.texto)}</div>` : ''}</td>
+    <td class="num">${a.raw != null ? fmt(a.raw) : '—'}</td><td class="num suave">${a.valor ?? '—'} / ${a.peor ?? '—'} / ${a.umbral || '—'}</td><td class="num suave peq">${a.id}</td></tr>`).join('')
+  const dato = (v, k) => `<div class="dato"><b>${v}</b><span>${k}</span></div>`
+  $('#p-discos').innerHTML = `<p class="peq"><a href="#discos">← Todos los discos</a></p>
+    <div class="cab-p"><h1>${esc(d.nombre)}</h1><span class="suave">${esc([(d.modelo_real || d.modelo) !== d.nombre && (d.modelo_real || d.modelo), d.serie && 'serie ' + d.serie, d.dispositivo].filter(Boolean).join(', '))}</span></div>
+    <p class="diag ${d.diag.nivel}" style="max-width:72ch;font-size:15px"><b>${esc(d.diag.titulo)}</b> ${esc(d.diag.texto)}</p>
+    <div class="datos">${dato(d.temperatura != null ? d.temperatura + ' °C' : '—', 'Temperatura')}${dato(d.horas != null ? fmt(d.horas) + ' h' : '—', 'Horas encendido')}${dato(d.reasignados != null ? fmt(d.reasignados) : '—', 'Reasignados')}${dato(d.pendientes != null ? fmt(d.pendientes) : '—', 'Pendientes')}${dato(d.ciclos != null ? fmt(d.ciclos) : '—', 'Ciclos del cabezal')}${dato(d.total ? tam(d.libre) + ' libres' : '—', 'Espacio')}</div>
+    ${sistema ? '<p class="suave">El disco del sistema no se consulta ni se prueba: un fallo USB en él apaga Umbrel.</p>' : `
+    <div class="dos" style="margin-top:8px">
+      <div><h2>Reasignados en el tiempo</h2>${escalon(d.historial || [])}</div>
+      <div><h2>Autotests del disco</h2>
+        ${d.autotest_curso != null ? `<p class="ojo">Autotest en marcha: ${d.autotest_curso} % hecho.</p>` : ''}
+        ${ats || '<p class="suave">El disco no tiene autotests guardados.</p>'}
+        <div class="acc"><button class="btn" data-smart="corto">SMART corto (2 min)</button><button class="btn" data-smart="largo">SMART largo ahora</button>
+          ${d.mapa ? `<a class="btn" href="#mapas/${encodeURIComponent(d.mapa)}">Ver su mapa</a>` : ''}<a class="btn" href="#pruebas">Probar este disco</a></div>
+        <div class="motivo" id="msg-smart">El autotest lo hace el propio disco por dentro; no borra nada. El largo tarda horas.</div></div>
+    </div>
+    <h2 style="margin-top:28px">Todos los valores SMART</h2>
+    <p class="suave peq">Bruto: el número real. Normalizado: valor / peor / umbral del fabricante; si el valor llega al umbral, el fabricante da el disco por fallido.</p>
+    ${filas ? `<table class="smart"><thead><tr><th></th><th>Valor</th><th class="num">Bruto</th><th class="num">Normalizado</th><th class="num">ID</th></tr></thead><tbody>${filas}</tbody></table>` : '<p class="suave">Sin datos SMART todavía.</p>'}`}`
+  document.querySelectorAll('[data-smart]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true
+    const j = await api(`api/vig/smart/${encodeURIComponent(d.serie)}/${b.dataset.smart}`, {})
+    $('#msg-smart').textContent = j.error || (b.dataset.smart === 'corto' ? 'Autotest corto pedido. En unos 2 minutos sale aquí el resultado.' : 'Autotest largo pedido. Tardará varias horas; el resultado saldrá aquí y en el Diario.')
+    $('#msg-smart').className = j.error ? 'motivo mal' : 'motivo ok'
+  }))
 }
 function hace() { if (panel && $('#hace')) $('#hace').textContent = 'actualizado hace ' + Math.max(0, Math.round(Date.now() / 1000 - panel.hora)) + ' s' }
 

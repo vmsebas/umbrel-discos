@@ -231,6 +231,40 @@ def _autotest(j):
             "largo": "xtended" in ((t.get("type") or {}).get("string") or "")}
 
 
+def _atributos(j):
+    """Tabla SMART completa con nombre en español, explicación y estado (bien/ojo/mal)."""
+    res = []
+    for a in (j.get("ata_smart_attributes") or {}).get("table") or []:
+        ident = a.get("id")
+        nombre, texto, critico = panel.ATRIBUTOS.get(ident, (a.get("name", "").replace("_", " "), "", False))
+        raw = (a.get("raw") or {}).get("value")
+        valor, umbral = a.get("value"), a.get("thresh") or 0
+        estado = "mal" if umbral and valor is not None and valor <= umbral else \
+            "ojo" if critico and raw else "bien"
+        res.append({"id": ident, "nombre": nombre, "texto": texto, "valor": valor, "peor": a.get("worst"),
+                    "umbral": umbral, "raw": raw, "estado": estado})
+    return res
+
+
+def _autotests(j):
+    res = []
+    for t in (((j.get("ata_smart_self_test_log") or {}).get("standard") or {}).get("table") or [])[:10]:
+        st = t.get("status") or {}
+        codigo = (st.get("value") or 0) >> 4
+        res.append({"tipo": "largo" if "xtended" in ((t.get("type") or {}).get("string") or "") else "corto",
+                    "ok": True if codigo == 0 else None if codigo in (1, 2, 15) else False,
+                    "texto": st.get("string", ""), "horas": t.get("lifetime_hours")})
+    return res
+
+
+def _en_curso(j):
+    """% hecho del autotest que está corriendo ahora, o None."""
+    st = ((j.get("ata_smart_data") or {}).get("self_test") or {}).get("status") or {}
+    if ((st.get("value") or 0) >> 4) == 15:
+        return 100 - (st.get("remaining_percent") or 0)
+    return None
+
+
 def leer_smart(disco):
     ruta = os.path.join(DEV, disco)
     if not os.path.exists(ruta):
@@ -261,6 +295,9 @@ def leer_smart(disco):
             "timeouts": _attr(tabla, 188),
             "serie": j.get("serial_number"),
             "autotest": _autotest(j),
+            "atributos": _atributos(j),
+            "autotests": _autotests(j),
+            "autotest_curso": _en_curso(j),
             "smart_hora": int(time.time()),
         }
     return {"smart": "no disponible", "smart_hora": int(time.time())}
@@ -279,7 +316,8 @@ def bucle_smart():
                 datos = leer_smart(disco)
                 with LOCK_SMART:
                     SMART[disco] = datos
-                panel.registrar_smart(datos.get("serie") or d["nombre"], datos, d["nombre"])
+                for texto in panel.registrar_smart(datos.get("serie") or d["nombre"], datos, d["nombre"]):
+                    vig("/api/aviso-disco", json.dumps({"texto": texto}).encode())
                 time.sleep(5)
         except Exception:
             pass
@@ -747,6 +785,32 @@ def datos_panel():
             "vigilante": bool(est), "hora": int(time.time())}
 
 
+def ficha(clave):
+    """Todo lo de un disco para su ficha. Si el SMART tiene más de 2 minutos, lo relee."""
+    for d in CACHE.get():
+        if clave not in (d.get("serie"), d.get("nombre")):
+            continue
+        disco = d.get("dispositivo")
+        if d.get("conectado") and disco and not (d["papel"] == "sistema" and not SMART_SISTEMA) \
+                and time.time() - (d.get("smart_hora") or 0) > 120:
+            datos = leer_smart(disco)
+            with LOCK_SMART:
+                SMART[disco] = datos
+            d = dict(d, **datos)
+        k = d.get("serie") or d.get("nombre")
+        meta = panel.pruebas_de(d.get("serie"), d.get("modelo_real") or d.get("modelo") or "")
+        mapa = leer_mapa(meta["id"]) if meta else None
+        campos = ("nombre", "papel", "modelo", "modelo_real", "serie", "conectado", "total", "libre", "pct",
+                  "temperatura", "horas", "ciclos", "reasignados", "pendientes", "incorregibles", "smart",
+                  "atributos", "autotests", "autotest_curso", "dispositivo", "smart_hora")
+        f = {c: d.get(c) for c in campos}
+        f["diag"] = panel.diagnostico(d, panel.subidas(k), mapa, meta)
+        f["historial"] = panel.historial(k)
+        f["mapa"] = mapa["nombre"] if mapa else None
+        return f
+    return None
+
+
 # ---------- caché ----------
 
 class Cache:
@@ -790,6 +854,9 @@ class H(BaseHTTPRequestHandler):
             return self._json({"discos": discos, "resumen": resumen(discos), "hora": int(time.time())})
         if ruta == "/api/panel":
             return self._json(datos_panel())
+        if ruta == "/api/disco":
+            f = ficha((parse_qs(urlparse(self.path).query).get("clave") or [""])[0])
+            return self._json(f) if f else self._json({"error": "No encuentro ese disco."}, 404)
         if ruta.startswith("/api/vig/") and ruta[8:] in ("/estado", "/pruebas", "/revisiones"):
             r = vig("/api" + ruta[8:], ttl=3)
             return self._json(r) if r is not None else self._json({"error": "La parte que vigila no responde."}, 503)
