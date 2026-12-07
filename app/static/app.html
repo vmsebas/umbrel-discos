@@ -188,7 +188,15 @@ async function pintarDiscos() {
         ${!d.conectado ? `<div><button class="btn" style="margin-top:8px" data-olvidar="${esc(d.nombre)}">Olvidar este disco</button></div>` : ''}</div>
     </div>`
   }).join('')
-  const rev = (p.revisiones || []).map(r => `<span class="suave">${esc(r.nombre)}</span><span>SMART largo ${r.proxima && r.proxima * 1000 > Date.now() ? 'el ' + new Date(r.proxima * 1000).toLocaleDateString('es-ES', {day: 'numeric', month: 'short'}) : 'esta madrugada'}${r.ultima ? '' : ' (el primero)'}</span>`).join('')
+  // Una por noche: las pendientes se reparten en noches seguidas, en el orden del plan.
+  let cola = 0
+  const noche = i => i === 0 ? 'esta madrugada' : i === 1 ? 'mañana de madrugada' :
+    'el ' + new Date(Date.now() + i * 864e5).toLocaleDateString('es-ES', {day: 'numeric', month: 'short'})
+  const rev = (p.revisiones || []).map(r => {
+    const pendiente = !(r.proxima && r.proxima * 1000 > Date.now())
+    const cuando = pendiente ? noche(cola++) : 'el ' + new Date(r.proxima * 1000).toLocaleDateString('es-ES', {day: 'numeric', month: 'short'})
+    return `<span class="suave">${esc(r.nombre)}</span><span>SMART largo ${cuando}${r.ultima ? '' : ' (el primero)'}</span>`
+  }).join('')
   $('#p-discos').innerHTML = `
     <div class="cab-p"><h1>${esc(p.frase)}</h1><span class="suave" id="hace"></span></div>
     <div class="tabla"><div class="cab"><span></span><span>Disco</span><span>Espacio</span><span>Temperatura, 24 h</span><span>Reasignados</span><span>Última prueba</span><span>Diagnóstico</span></div>${filas}</div>
