@@ -785,7 +785,7 @@ def datos_panel():
             "vigilante": bool(est), "hora": int(time.time())}
 
 
-def ficha(clave):
+def ficha_disco(clave):
     """Todo lo de un disco para su ficha. Si el SMART tiene más de 2 minutos, lo relee."""
     for d in CACHE.get():
         if clave not in (d.get("serie"), d.get("nombre")):
@@ -855,7 +855,7 @@ class H(BaseHTTPRequestHandler):
         if ruta == "/api/panel":
             return self._json(datos_panel())
         if ruta == "/api/disco":
-            f = ficha((parse_qs(urlparse(self.path).query).get("clave") or [""])[0])
+            f = ficha_disco((parse_qs(urlparse(self.path).query).get("clave") or [""])[0])
             return self._json(f) if f else self._json({"error": "No encuentro ese disco."}, 404)
         if ruta.startswith("/api/vig/") and ruta[8:] in ("/estado", "/pruebas", "/revisiones"):
             r = vig("/api" + ruta[8:], ttl=3)

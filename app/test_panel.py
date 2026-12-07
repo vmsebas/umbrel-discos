@@ -77,3 +77,11 @@ class Ficha(unittest.TestCase):
         self.assertEqual(panel.registrar_smart("S", s2, "Toshiba", ahora=9000), [])   # no se repite
         h = panel.historial("S")
         self.assertEqual([x[1] for x in h], [2656, 2700, 2700])   # una muestra cada 30 min
+
+
+class Arranque(unittest.TestCase):
+    def test_lista_de_discos_y_panel_no_fallan(self):
+        # Cogió un fallo real: una función nueva tapaba a otra con el mismo nombre.
+        server.EXTERNAL = tempfile.mkdtemp()
+        self.assertEqual(server.leer_discos()[0]["papel"], "sistema")
+        self.assertIn("discos", server.datos_panel())
