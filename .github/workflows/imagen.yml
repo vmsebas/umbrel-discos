@@ -2,6 +2,8 @@ name: Imagen
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths: ["app/**"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +26,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=semver,pattern={{version}}
+            type=sha,prefix=main-,enable=${{ github.ref == 'refs/heads/main' }}
             type=raw,value=latest
       - uses: docker/build-push-action@v6
         with:
