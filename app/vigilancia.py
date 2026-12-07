@@ -385,6 +385,8 @@ def _correr(cmd, timeout=30):
 def analisis_en_marcha(proc=None):
     """True si hay un escaneo de disco en marcha (badblocks o un mapa.sh): no se reinicia."""
     proc = proc or PROC
+    if PRUEBAS is not None and any(h.is_alive() for h in PRUEBAS.hilos.values()):
+        return True
     for pid in os.listdir(proc):
         if not pid.isdigit():
             continue
@@ -490,6 +492,110 @@ class WifiVigia:
 WIFI = WifiVigia()
 
 
+# ---------- pruebas de discos y revisiones SMART (PLAN.md §12) ----------
+
+import pruebas as _pruebas  # noqa: E402
+
+TOKEN = os.environ.get("VIG_TOKEN", "")
+REVISIONES = os.path.join(DATA, "revisiones.json")
+DIAS_REVISION = 30
+HORAS_NOCHE = range(2, 6)    # el SMART largo empieza de madrugada
+
+
+def _sistema():
+    return disco_sistema(montajes_host())
+
+
+PRUEBAS = None
+
+
+def pruebas():
+    global PRUEBAS
+    if PRUEBAS is None:
+        PRUEBAS = _pruebas.Pruebas(disco_sistema=_sistema, evento=evento)
+    return PRUEBAS
+
+
+class Revisiones:
+    """Autotest SMART largo de cada disco una vez al mes, de madrugada y de uno en uno.
+
+    Nunca el disco del sistema ni un disco en prueba. El autotest lo hace el propio disco por
+    dentro (no se transfieren datos), pero se lanza con `smartctl -t long`, que por eso vive aquí
+    y no en la pieza web, que solo lee.
+    """
+
+    def __init__(self, equipo=None, ahora=time.time, hora=lambda: time.localtime().tm_hour):
+        self.eq = equipo or _pruebas.Equipo()
+        self.ahora, self.hora = ahora, hora
+
+    def leer(self):
+        try:
+            with open(REVISIONES) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def guardar(self, r):
+        tmp = REVISIONES + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(r, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, REVISIONES)
+
+    def candidatos(self):
+        sistema = _sistema()
+        res = []
+        for d in self.eq.discos():
+            if d == sistema:
+                continue
+            info = self.eq.info(d)
+            if not info["serie"] or any(m in info["modelo"] for m in leer_config()["saltar_modelos"]):
+                continue
+            res.append((d, info))
+        return res
+
+    def plan(self):
+        """[{disco, serie, ultima, proxima}] para enseñar «Próximas revisiones»."""
+        r = self.leer()
+        res = []
+        for d, info in self.candidatos():
+            ultima = (r.get(info["serie"]) or {}).get("hecha")
+            res.append({"disco": d, "modelo": info["modelo"], "serie": info["serie"], "ultima": ultima,
+                        "proxima": (ultima + DIAS_REVISION * 86400) if ultima else None})
+        return sorted(res, key=lambda x: x["proxima"] or 0)
+
+    def ronda(self):
+        if self.hora() not in HORAS_NOCHE:
+            return None
+        r = self.leer()
+        hoy = time.strftime("%Y-%m-%d", time.localtime(self.ahora()))
+        if r.get("_ultimo_dia") == hoy:
+            return None     # una al día como mucho
+        for x in self.plan():
+            if x["proxima"] and x["proxima"] > self.ahora():
+                continue
+            if pruebas().en_prueba(x["serie"]) or self.eq.ocupado_fuera(x["disco"], x["serie"]):
+                continue
+            ok = subprocess.run(["smartctl", "-t", "long", f"{DEV}/{x['disco']}"], capture_output=True,
+                                timeout=30).returncode & 0x7 == 0
+            r[x["serie"]] = {"hecha": int(self.ahora()), "ok": ok, "modelo": x["modelo"]}
+            r["_ultimo_dia"] = hoy
+            self.guardar(r)
+            evento(f"SMART largo {'empezado' if ok else 'no se pudo empezar'} en {x['modelo']} ({x['serie']})")
+            return x["serie"]
+        return None
+
+    def bucle(self):
+        while True:
+            try:
+                self.ronda()
+            except Exception as e:  # noqa: BLE001
+                evento(f"error en revisiones: {e}")
+            time.sleep(1800)
+
+
+REV = Revisiones()
+
+
 # ---------- web ----------
 
 def widget():
@@ -543,6 +649,10 @@ class Web(BaseHTTPRequestHandler):
             e["wifi"] = dict(WIFI.estado)
             e["wifi"]["registro"] = ultimas(WIFI_REGISTRO, 15)
             return self._json(e)
+        if ruta == "/api/pruebas":
+            return self._json({"discos": pruebas().lista(), "pruebas": pruebas().todas()})
+        if ruta == "/api/revisiones":
+            return self._json({"plan": REV.plan()})
         if ruta in ("/", "/index.html"):
             with open(os.path.join(STATIC, "index.html"), "rb") as f:
                 b = f.read()
@@ -555,13 +665,24 @@ class Web(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        if urllib.parse.urlparse(self.path).path != "/api/config":
-            return self.send_error(404)
+        ruta = urllib.parse.urlparse(self.path).path
+        if TOKEN and self.headers.get("X-Token") != TOKEN:
+            return self._json({"error": "sin permiso"}, 403)
         try:
             n = int(self.headers.get("Content-Length", "0"))
             nuevo = json.loads(self.rfile.read(min(n, 10000)) or b"{}")
         except ValueError:
             return self._json({"error": "datos no válidos"}, 400)
+        if ruta == "/api/pruebas/empezar":
+            r = pruebas().empezar(str(nuevo.get("serie", "")), str(nuevo.get("tipo", "")), str(nuevo.get("confirmacion", "")))
+            return self._json(r, 400 if "error" in r else 200)
+        m = re.match(r"^/api/pruebas/([A-Za-z0-9._-]+)/(pausar|parar|reanudar)$", ruta)
+        if m:
+            pid, orden = m.groups()
+            r = pruebas().reanudar(pid, str(nuevo.get("confirmacion", ""))) if orden == "reanudar" else getattr(pruebas(), orden)(pid)
+            return self._json(r, 400 if "error" in r else 200)
+        if ruta != "/api/config":
+            return self.send_error(404)
         c = leer_config()
         if "simulacro" in nuevo:
             c["simulacro"] = bool(nuevo["simulacro"])
@@ -593,6 +714,8 @@ def main():
         evento("Vigilancia instalada (en simulacro)")
     threading.Thread(target=VIG.bucle, daemon=True).start()
     threading.Thread(target=WIFI.bucle, daemon=True).start()
+    pruebas()
+    threading.Thread(target=REV.bucle, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Web).serve_forever()
 
 
